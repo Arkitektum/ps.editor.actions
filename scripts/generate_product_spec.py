@@ -273,7 +273,19 @@ def _load_feature_types_from_file(source: str, scope_name: str) -> list[dict[str
         raise ValueError(
             f"Scope '{scope_name}': data model '{source}' must be a JSON array of object types."
         )
-    return data
+    return drop_type_definitions(data)
+
+
+def drop_type_definitions(data: list[Any]) -> list[Any]:
+    """Drop the editor's datatype/codelist definition entries (``kind`` = "datatype" /
+    "codelist") from an edited data model. Every attribute that uses such a type carries a
+    copy of its content, which is what the generators read — the definitions themselves
+    are not feature types."""
+    return [
+        entry
+        for entry in data
+        if not (isinstance(entry, dict) and entry.get("kind") in ("datatype", "codelist"))
+    ]
 
 
 # PostGIS-skjemaet for en produktspesifikasjon ligger i repoet, relativt til roten.

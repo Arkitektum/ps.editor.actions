@@ -106,7 +106,13 @@ def _read_feature_catalogue(path: Path) -> Any:
 def _feature_types_from_data(data: Any) -> list[dict[str, Any]]:
     if not isinstance(data, list):
         raise ValueError("The feature catalogue must be a JSON list of feature types.")
-    return [entry for entry in data if isinstance(entry, dict)]
+    # The web editor stores datatype/codelist definitions as entries with "kind"; the
+    # attributes using them carry a copy of their content, so skip the definitions.
+    return [
+        entry
+        for entry in data
+        if isinstance(entry, dict) and entry.get("kind") not in ("datatype", "codelist")
+    ]
 
 
 def _load_feature_types(args: argparse.Namespace) -> list[dict[str, Any]]:
