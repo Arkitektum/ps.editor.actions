@@ -571,5 +571,24 @@ class ScxmlWriteTests(unittest.TestCase):
             self.assertEqual(parsed.getroot().tag, _q("Model"))
 
 
+class DatatypeDocumentationTests(unittest.TestCase):
+    def test_datatype_class_gets_type_description(self) -> None:
+        adresse = {
+            "name": "adresse", "type": "Adresse", "cardinality": "1", "description": "Bygningens adresse.",
+            "typeDescription": "Offisiell adresse til et objekt.",
+            "attributes": [{"name": "gate", "type": "CharacterString", "cardinality": "1", "description": "Gatenavn."}],
+        }
+        bruk2 = {**adresse, "name": "postadresse", "description": "Postadresse.", "typeDescription": ""}
+        root = _build([
+            {"name": "Bygning", "description": "En bygning.", "attributes": [adresse]},
+            {"name": "Eiendom", "description": "En eiendom.", "attributes": [bruk2]},
+        ])
+        cls = _classes(root)["Adresse"]
+        docs = "".join(cls.itertext())
+        self.assertIn("Offisiell adresse til et objekt.", docs)
+        # Egenskapens definisjon brukes ikke som datatypens definisjon.
+        self.assertNotIn("Bygningens adresse.", docs)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

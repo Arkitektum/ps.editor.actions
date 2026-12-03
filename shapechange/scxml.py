@@ -311,6 +311,7 @@ def _collect_class_specs(
             )
         )
 
+    type_descriptions = _datatype_descriptions(feature_types)
     for type_name, nested in collect_datatypes(feature_types).items():
         name = _text(type_name)
         if not name or name in taken:
@@ -319,7 +320,14 @@ def _collect_class_specs(
             skipped.append(name)
             continue
         taken.add(name)
-        specs.append(_ClassSpec(name, _ST_DATA_TYPE, attributes=nested))
+        specs.append(
+            _ClassSpec(
+                name,
+                _ST_DATA_TYPE,
+                documentation=type_descriptions.get(name, ""),
+                attributes=nested,
+            )
+        )
 
     for entry in collect_codelists(feature_types):
         name = _text(entry.get("name"))
@@ -402,6 +410,29 @@ _SOSI_GEOMETRY = {
     "trekant": "GM_Surface",
     "sammensattflate": "GM_Surface",
 }
+
+
+def _datatype_descriptions(feature_types: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """Definisjonen av hver datatype (``typeDescription`` på egenskapene som bruker den).
+    Første ikke-tomme vinner, som for innholdet i ``collect_datatypes``."""
+    found: dict[str, str] = {}
+
+    def visit(attributes: Any) -> None:
+        if not isinstance(attributes, Sequence) or isinstance(attributes, (str, bytes)):
+            return
+        for attribute in attributes:
+            if not isinstance(attribute, Mapping):
+                continue
+            type_name = _text(attribute.get("type"))
+            description = _text(attribute.get("typeDescription"))
+            if type_name and description and type_name not in found:
+                found[type_name] = description
+            visit(attribute.get("attributes"))
+
+    for feature_type in feature_types:
+        if isinstance(feature_type, Mapping):
+            visit(feature_type.get("attributes"))
+    return found
 
 
 def _normalized_type_name(raw: str) -> str:

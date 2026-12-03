@@ -755,6 +755,10 @@ def _convert_attribute(
                 nested_entries.append(converted)
         if nested_entries:
             entry["attributes"] = nested_entries
+        # Definisjonen av selve datatypen (ikke egenskapen som bruker den).
+        type_description = _clean_text(data_type.tagged_values.get("documentation"))
+        if type_description:
+            entry["typeDescription"] = type_description
 
     return entry
 
