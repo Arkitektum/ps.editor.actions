@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from xmi.feature_catalog import load_feature_types_from_xmi
 
 FIXTURE = Path(__file__).parent / "fixtures" / "simple_feature_catalog.xmi"
+FIXTURE_XMI21 = Path(__file__).parent / "fixtures" / "simple_feature_catalog_xmi21.xml"
 
 
 class XmiFeatureCatalogTests(unittest.TestCase):
@@ -88,6 +89,88 @@ class XmiFeatureCatalogTests(unittest.TestCase):
         self.assertIn("relationships", saved[0])
         self.assertIn("associations", saved[0]["relationships"])
         self.assertIsInstance(saved[0]["relationships"]["associations"], list)
+
+
+class Xmi21FeatureCatalogTests(unittest.TestCase):
+    """Enterprise Architect's XMI 2.1 / UML 2.1.1 export (e.g. NVDB Datakatalogen).
+
+    Elements, stereotypes, tagged values, documentation and attribute types live in the
+    EA ``<xmi:Extension>`` block; package names and generalizations in ``<uml:Model>``.
+    The loader must reduce all of this to the same feature-catalogue shape as XMI 1.1.
+    """
+
+    def test_loads_feature_types_from_xmi21_fixture(self) -> None:
+        feature_types = load_feature_types_from_xmi(FIXTURE_XMI21)
+        self.assertEqual(len(feature_types), 1)
+
+        feature = feature_types[0]
+        self.assertEqual(feature["name"], "SampleFeature")
+        self.assertEqual(feature["description"], "Fixture description")
+        self.assertFalse(feature["abstract"])
+        # Package name is resolved from the uml:Model <packagedElement> id, not the id.
+        self.assertEqual(feature["package"], "SamplePackage")
+        self.assertEqual(feature["taggedValues"], {"SOSI_navn": "SAMPLE"})
+
+        attributes = {entry["name"]: entry for entry in feature["attributes"]}
+
+        # Geometry stays an ordinary GM_ attribute (as in the 1.1 path).
+        self.assertNotIn("geometry", feature)
+        geometry = attributes["GEOM"]
+        self.assertEqual(geometry["type"], "GM_Surface")
+        self.assertEqual(geometry["cardinality"], "1")
+        self.assertEqual(geometry["taggedValues"], {"SOSI_navn": "GEOM"})
+
+        # Codelist value domain: labels come from <documentation>, and asDictionary /
+        # codeList tagged values are carried through.
+        status = attributes["STATUS"]
+        self.assertEqual(status["cardinality"], "0..*")
+        value_domain = status["valueDomain"]
+        self.assertEqual(value_domain["kind"], "codelist")
+        self.assertEqual(value_domain["asDictionary"], "false")
+        self.assertEqual(value_domain["codeList"], "https://example.org/codes/status")
+        self.assertEqual(
+            value_domain["listedValues"],
+            [
+                {"value": "ACTIVE", "label": "Active state"},
+                {"value": "RETIRED", "label": "Retired state"},
+            ],
+        )
+
+        # Nested datatype expansion; the inherited BASE_ATTR is intentionally not inlined.
+        details = attributes["DETAILS"]
+        nested = {entry["name"]: entry for entry in details["attributes"]}
+        self.assertEqual(nested["CHILD_NAME"]["type"], "CharacterString")
+        self.assertNotIn("BASE_ATTR", nested)
+
+        # Association from the EA <connectors> block, respecting navigability.
+        relationships = feature["relationships"]
+        self.assertEqual(relationships["inheritance"], [])
+        self.assertEqual(
+            relationships["associations"],
+            [
+                {
+                    "target": "BaseType",
+                    "role": "base",
+                    "cardinality": "0..1",
+                    "sourceCardinality": "1",
+                }
+            ],
+        )
+
+    def test_package_filter_on_xmi21(self) -> None:
+        # The per-scope package filter must work on 2.1 too: this is the real failure
+        # mode (a 2.1 export with a package id raised "package not found" because the
+        # filter only understood the 1.1 <UML:Package> layout). The package is matched by
+        # its EA id (uml:Model xmi:id) and, as a fallback, by name; an unknown package
+        # raises ValueError rather than silently yielding an empty catalogue.
+        by_id = load_feature_types_from_xmi(FIXTURE_XMI21, package="PKG1")
+        self.assertEqual([f["name"] for f in by_id], ["SampleFeature"])
+
+        by_name = load_feature_types_from_xmi(FIXTURE_XMI21, package_name="SamplePackage")
+        self.assertEqual([f["name"] for f in by_name], ["SampleFeature"])
+
+        with self.assertRaises(ValueError):
+            load_feature_types_from_xmi(FIXTURE_XMI21, package="EAPK_NOPE")
 
 
 if __name__ == "__main__":  # pragma: no cover

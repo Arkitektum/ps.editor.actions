@@ -16,6 +16,29 @@ HTTPGet = Callable[..., Any]
 
 _NS = {"UML": "omg.org/UML1.3"}
 
+# XMI 2.1 / UML 2.1.1 (Enterprise Architect's modern export). The structural model lives
+# under <uml:Model> while stereotypes, tagged values, documentation and attribute types
+# are carried in EA's <xmi:Extension> block (unqualified element names).
+_XMI2 = "{http://schema.omg.org/spec/XMI/2.1}"
+_UML2 = "{http://schema.omg.org/spec/UML/2.1.1}"
+
+
+def _detect_xmi2(root: ET.Element) -> bool:
+    """True for an XMI 2.x / UML2 export, False for legacy XMI 1.1.
+
+    EA 2.1 roots as ``<xmi:XMI xmlns:xmi=".../XMI/2.1" …>`` (namespaced tag), whereas the
+    legacy 1.1 export roots as a plain ``<XMI xmi.version="1.1">``.
+    """
+    if "omg.org/spec/XMI/2" in root.tag or "/XMI/2" in root.tag:
+        return True
+    version = root.get(_XMI2 + "version") or root.get("version") or ""
+    return version.startswith("2")
+
+
+def _x2(element: ET.Element, local: str) -> str | None:
+    """Read an ``xmi:``-namespaced attribute (e.g. ``xmi:idref``) from an EA element."""
+    return element.get(_XMI2 + local)
+
 
 @dataclass
 class _UmlAttribute:
@@ -98,6 +121,16 @@ def load_defined_class_names(
     )
     root = ET.fromstring(text)
     names: set[str] = set()
+    if _detect_xmi2(root):
+        extension = root.find(_XMI2 + "Extension")
+        container = extension.find("elements") if extension is not None else None
+        for element in container.findall("element") if container is not None else []:
+            if _x2(element, "type") != "uml:Class":
+                continue
+            name = (element.get("name") or "").strip()
+            if name:
+                names.add(name)
+        return names
     for class_elem in root.findall(".//UML:Class", _NS):
         name = (class_elem.get("name") or "").strip()
         if name:
@@ -205,17 +238,126 @@ def _class_ids_in_package(
     }
 
 
+def _package_descendants_xmi2(model: ET.Element, target_id: str) -> set[str]:
+    """``target_id`` plus every nested ``uml:Package`` id below it.
+
+    EA's extension ``<model package="…">`` points at a class' immediate package only, so
+    to match the 1.1 behaviour (a package includes its sub-packages) we expand the chosen
+    package to all its descendants via the ``<packagedElement>`` nesting in ``uml:Model``.
+    """
+    children: dict[str, list[str]] = {}
+    for element in model.iter():
+        if element.tag.rsplit("}", 1)[-1] != "packagedElement":
+            continue
+        if _x2(element, "type") != "uml:Package":
+            continue
+        pid = _x2(element, "id")
+        if not pid:
+            continue
+        for child in element:
+            if child.tag.rsplit("}", 1)[-1] != "packagedElement":
+                continue
+            if _x2(child, "type") != "uml:Package":
+                continue
+            cid = _x2(child, "id")
+            if cid:
+                children.setdefault(pid, []).append(cid)
+
+    result: set[str] = set()
+    stack = [target_id]
+    while stack:
+        pid = stack.pop()
+        if pid in result:
+            continue
+        result.add(pid)
+        stack.extend(children.get(pid, []))
+    return result
+
+
+def _class_ids_in_package_xmi2(
+    root: ET.Element, package: str | None, package_name: str | None
+) -> set[str]:
+    """Ids of every EA-extension ``uml:Class`` inside the chosen package (XMI 2.1).
+
+    Mirrors :func:`_class_ids_in_package` for the 2.1 layout: the package is matched by
+    its ``xmi:id`` (the ``EAPK_…`` id objektkatalog.geonorge.no uses) or, as a fallback,
+    by name; a class belongs to it when its extension ``<model package="…">`` resolves to
+    the package or one of its sub-packages. Raises ``ValueError`` when the package is not
+    in the file, rather than silently producing an empty or a mixed catalogue.
+    """
+    model = root.find(_UML2 + "Model")
+    extension = root.find(_XMI2 + "Extension")
+    package_names = _xmi2_package_names(model) if model is not None else {}
+
+    target_id: str | None = None
+    if package and package.strip() and package.strip() in package_names:
+        target_id = package.strip()
+    if target_id is None and package_name and package_name.strip():
+        wanted = package_name.strip().lower()
+        matches = [
+            pid for pid, name in package_names.items() if name.strip().lower() == wanted
+        ]
+        if len(matches) > 1:
+            raise ValueError(
+                f"Package name '{package_name}' is ambiguous in the XMI file "
+                f"({len(matches)} packages); set the package id."
+            )
+        target_id = matches[0] if matches else None
+    if target_id is None or model is None:
+        raise ValueError(
+            f"Package '{package_name or package}' (id {package or '-'}) was not found "
+            "in the XMI file."
+        )
+
+    target_ids = _package_descendants_xmi2(model, target_id)
+
+    ids: set[str] = set()
+    container = extension.find("elements") if extension is not None else None
+    if container is not None:
+        for element in container.findall("element"):
+            if _x2(element, "type") != "uml:Class":
+                continue
+            class_id = _x2(element, "idref")
+            model_ref = element.find("model")
+            pkg_id = model_ref.get("package") if model_ref is not None else None
+            if class_id and pkg_id in target_ids:
+                ids.add(class_id)
+    return ids
+
+
 def _parse_feature_types(
     text: str, *, package: str | None = None, package_name: str | None = None
 ) -> list[dict[str, Any]]:
     root = ET.fromstring(text)
-    # Only feature types are narrowed: code lists, data types and supertypes elsewhere
-    # in the file stay available so the chosen package's attributes still resolve.
-    allowed_ids = (
-        _class_ids_in_package(root, package, package_name)
-        if (package or package_name)
-        else None
+    # Enterprise Architect exports either legacy XMI 1.1 (UML 1.3, <UML:Class …>) or
+    # XMI 2.1 (UML 2.1.1, <packagedElement …> + an EA extension block). Both are reduced
+    # to the same intermediate model (classes/order/parents/stubs/associations) so the
+    # feature-catalogue assembly below is shared. Package narrowing is resolved per format
+    # because the two store packages differently (UML:Package nesting vs an EA <model> ref).
+    if _detect_xmi2(root):
+        classes, order, parents, stubs, associations = _collect_model_xmi2(root)
+        allowed_ids = (
+            _class_ids_in_package_xmi2(root, package, package_name)
+            if (package or package_name)
+            else None
+        )
+    else:
+        classes, order, parents, stubs, associations = _collect_model_xmi1(root)
+        # Only feature types are narrowed: code lists, data types and supertypes elsewhere
+        # in the file stay available so the chosen package's attributes still resolve.
+        allowed_ids = (
+            _class_ids_in_package(root, package, package_name)
+            if (package or package_name)
+            else None
+        )
+    return _assemble_feature_types(
+        classes, order, parents, stubs, associations, allowed_ids=allowed_ids
     )
+
+
+def _collect_model_xmi1(
+    root: ET.Element,
+) -> tuple[dict[str, _UmlClass], list[str], dict[str, list[str]], dict[str, _UmlClass], dict[str, list[dict[str, Any]]]]:
     extra_tagged = _collect_global_tagged_values(root)
     package_by_class_id = _collect_class_packages(root)
     classes, order = _collect_classes(root, extra_tagged, package_by_class_id)
@@ -226,7 +368,18 @@ def _parse_feature_types(
     stubs = _collect_class_stubs(root)
     classes.update(stubs)
     associations = _collect_associations(root, classes)
+    return classes, order, parents, stubs, associations
 
+
+def _assemble_feature_types(
+    classes: dict[str, _UmlClass],
+    order: list[str],
+    parents: dict[str, list[str]],
+    stubs: dict[str, _UmlClass],
+    associations: dict[str, list[dict[str, Any]]],
+    *,
+    allowed_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
     # Stubs are deliberately left out: a stub carries no stereotype, so letting one
     # shadow a real class of the same name would stop nested datatypes from being
     # expanded on attributes that reference it.
@@ -264,6 +417,230 @@ def _parse_feature_types(
     )
 
     return feature_types
+
+
+def _collect_model_xmi2(
+    root: ET.Element,
+) -> tuple[dict[str, _UmlClass], list[str], dict[str, list[str]], dict[str, _UmlClass], dict[str, list[dict[str, Any]]]]:
+    """Reduce an EA XMI 2.1 export to the same intermediate model as the 1.1 path.
+
+    Classes, stereotypes, tagged values, documentation and attribute types come from EA's
+    ``<xmi:Extension>`` block (richer and flatter than the UML2 structural model, where
+    attribute types are id-references). Package names and generalizations come from
+    ``<uml:Model>``. Stubs (a 1.1 cross-file concept) are not represented, so association
+    partners outside this file are simply dropped — matching a self-contained catalogue.
+    """
+    model = root.find(_UML2 + "Model")
+    extension = root.find(_XMI2 + "Extension")
+
+    package_names = _xmi2_package_names(model) if model is not None else {}
+    classes, order = _xmi2_classes(extension, package_names) if extension is not None else ({}, [])
+    parents = _xmi2_generalizations(model) if model is not None else {}
+    associations = _xmi2_associations(extension, classes) if extension is not None else {}
+    stubs: dict[str, _UmlClass] = {}
+    return classes, order, parents, stubs, associations
+
+
+def _xmi2_package_names(model: ET.Element) -> dict[str, str]:
+    """Map every ``<packagedElement xmi:type="uml:Package">`` id to its name."""
+    names: dict[str, str] = {}
+    for element in model.iter():
+        if element.tag.rsplit("}", 1)[-1] != "packagedElement":
+            continue
+        if _x2(element, "type") != "uml:Package":
+            continue
+        pkg_id = _x2(element, "id")
+        name = (element.get("name") or "").strip()
+        if pkg_id and name:
+            names[pkg_id] = name
+    return names
+
+
+def _xmi2_generalizations(model: ET.Element) -> dict[str, list[str]]:
+    """Subtype-id -> [supertype-id], read from each class' nested <generalization>.
+
+    In UML2 the ``<generalization>`` is owned by the specific (sub) class and its
+    ``general`` attribute points at the general (super) class.
+    """
+    parents: dict[str, list[str]] = {}
+    for element in model.iter():
+        if element.tag.rsplit("}", 1)[-1] != "packagedElement":
+            continue
+        if _x2(element, "type") != "uml:Class":
+            continue
+        subtype = _x2(element, "id")
+        if not subtype:
+            continue
+        for child in element:
+            if child.tag.rsplit("}", 1)[-1] != "generalization":
+                continue
+            supertype = child.get("general")
+            if supertype:
+                parents.setdefault(subtype, []).append(supertype)
+    return parents
+
+
+def _xmi2_tags(owner: ET.Element) -> dict[str, str]:
+    """Read EA ``<tags><tag name= value=/>`` into a flat dict (notes stripped)."""
+    tags: dict[str, str] = {}
+    container = owner.find("tags")
+    if container is None:
+        return tags
+    for tag in container.findall("tag"):
+        name = tag.get("name")
+        if name:
+            tags[name] = _strip_tagged_notes(tag.get("value") or "")
+    return tags
+
+
+def _xmi2_attributes(element: ET.Element, owner_id: str) -> list[_UmlAttribute]:
+    """Build attributes from an EA extension class' ``<attributes><attribute>`` list.
+
+    The type name is taken directly from ``<properties type="…">`` (a plain name, not an
+    id-reference), the description from ``<documentation value="…">`` and the multiplicity
+    from ``<bounds lower= upper=/>`` — mirroring what the 1.1 collector extracts.
+    """
+    attributes: list[_UmlAttribute] = []
+    container = element.find("attributes")
+    if container is None:
+        return attributes
+    for attr in container.findall("attribute"):
+        name = (attr.get("name") or "").strip()
+        props = attr.find("properties")
+        type_name = (props.get("type") if props is not None else None) or None
+        bounds = attr.find("bounds")
+        lower = bounds.get("lower") if bounds is not None else None
+        upper = bounds.get("upper") if bounds is not None else None
+        documentation = attr.find("documentation")
+        description = (
+            _clean_text(documentation.get("value")) if documentation is not None else ""
+        )
+        tags = _xmi2_tags(attr)
+        attributes.append(
+            _UmlAttribute(
+                owner_id=owner_id,
+                name=name,
+                type_name=type_name,
+                description=description,
+                lower=lower,
+                upper=upper,
+                tags=tags,
+            )
+        )
+    return attributes
+
+
+def _xmi2_classes(
+    extension: ET.Element, package_names: Mapping[str, str]
+) -> tuple[dict[str, _UmlClass], list[str]]:
+    classes: dict[str, _UmlClass] = {}
+    order: list[str] = []
+    container = extension.find("elements")
+    if container is None:
+        return classes, order
+
+    for element in container.findall("element"):
+        if _x2(element, "type") != "uml:Class":
+            continue
+        class_id = _x2(element, "idref")
+        if not class_id:
+            continue
+        name = (element.get("name") or "").strip()
+        props = element.find("properties")
+        stereotype = (props.get("stereotype") if props is not None else None) or None
+        documentation = (props.get("documentation") if props is not None else "") or ""
+        abstract = (
+            (props.get("isAbstract") if props is not None else "false") or "false"
+        ).strip().lower() == "true"
+
+        tagged_values = _xmi2_tags(element)
+        # Documentation is a <properties> attribute in 2.1, but the 1.1 code reads it as a
+        # tagged value named "documentation" (via _build_feature_type / _build_code_lists).
+        if documentation:
+            tagged_values["documentation"] = _strip_tagged_notes(documentation)
+
+        model = element.find("model")
+        pkg_id = model.get("package") if model is not None else None
+        package = package_names.get(pkg_id or "", "")
+
+        classes[class_id] = _UmlClass(
+            id=class_id,
+            name=name,
+            stereotype=stereotype,
+            tagged_values=tagged_values,
+            abstract=abstract,
+            attributes=_xmi2_attributes(element, class_id),
+            package=package,
+        )
+        order.append(class_id)
+
+    return classes, order
+
+
+def _xmi2_associations(
+    extension: ET.Element, classes: Mapping[str, _UmlClass]
+) -> dict[str, list[dict[str, Any]]]:
+    """Associations from EA ``<connectors>``, mirroring the 1.1 navigability rules.
+
+    Each connector has a ``<source>`` and ``<target>`` end carrying an id-reference, an
+    optional role name, a ``multiplicity`` and an ``isNavigable`` modifier. When neither
+    end is explicitly navigable both directions are emitted (as in the 1.1 collector).
+    """
+    associations: dict[str, list[dict[str, Any]]] = {}
+    container = extension.find("connectors")
+    if container is None:
+        return associations
+
+    for connector in container.findall("connector"):
+        props = connector.find("properties")
+        ea_type = (props.get("ea_type") if props is not None else "") or ""
+        if ea_type not in ("Association", "Aggregation"):
+            continue
+
+        ends: list[tuple[str, str, str, bool | None]] = []
+        for tag in ("source", "target"):
+            end = connector.find(tag)
+            if end is None:
+                continue
+            end_id = _x2(end, "idref")
+            if not end_id:
+                continue
+            role_elem = end.find("role")
+            role = (role_elem.get("name") if role_elem is not None else "") or ""
+            type_elem = end.find("type")
+            multiplicity = (type_elem.get("multiplicity") if type_elem is not None else "") or ""
+            modifiers = end.find("modifiers")
+            navigable = _parse_bool(modifiers.get("isNavigable")) if modifiers is not None else None
+            ends.append((end_id, role, multiplicity, navigable))
+
+        if len(ends) < 2:
+            continue
+        explicit_true = any(navigable is True for (_, _, _, navigable) in ends)
+
+        for idx, (near_id, near_role, near_mult, _) in enumerate(ends):
+            for other_idx, (far_id, far_role, far_mult, far_nav) in enumerate(ends):
+                if idx == other_idx:
+                    continue
+                if explicit_true and far_nav is not True:
+                    continue
+                far_info = classes.get(far_id)
+                if not far_info:
+                    continue
+
+                entry: dict[str, Any] = {"target": far_info.name}
+                if far_role:
+                    entry["role"] = far_role
+                far_lower, far_upper = _split_range(far_mult)
+                if far_lower or far_upper:
+                    entry["cardinality"] = _format_cardinality(far_lower, far_upper)
+                if near_role:
+                    entry["sourceRole"] = near_role
+                near_lower, near_upper = _split_range(near_mult)
+                if near_lower or near_upper:
+                    entry["sourceCardinality"] = _format_cardinality(near_lower, near_upper)
+                associations.setdefault(near_id, []).append(entry)
+
+    return associations
 
 
 def _collect_class_stubs(root: ET.Element) -> dict[str, _UmlClass]:
@@ -545,7 +922,10 @@ def _build_code_lists(classes: Mapping[str, _UmlClass]) -> dict[str, dict[str, A
         for attribute in class_info.attributes:
             code = attribute.tags.get("code")
             value = code or attribute.name
-            label = _clean_text(attribute.tags.get("description")) or value
+            # `attribute.description` already holds the cleaned description in both the
+            # XMI 1.1 path (from the "description" tagged value) and the XMI 2.1 path
+            # (from <documentation>), so it works regardless of export format.
+            label = attribute.description or _clean_text(attribute.tags.get("description")) or value
             entry_value = {"value": value, "label": label}
             # A SOSI code carries three things: the value (the <<code>> tagged
             # value), the UML name as its human-readable title, and the

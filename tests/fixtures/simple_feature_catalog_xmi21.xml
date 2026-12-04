@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="windows-1252"?>
+<xmi:XMI xmlns:xmi="http://schema.omg.org/spec/XMI/2.1" xmi:version="2.1"
+         xmlns:uml="http://schema.omg.org/spec/UML/2.1.1">
+  <xmi:Documentation exporter="Enterprise Architect" exporterVersion="6.5"/>
+  <uml:Model xmi:type="uml:Model" name="EA_Model">
+    <packagedElement xmi:type="uml:Package" xmi:id="PKG1" name="SamplePackage">
+      <packagedElement xmi:type="uml:Class" xmi:id="FT1" name="SampleFeature"/>
+      <packagedElement xmi:type="uml:Class" xmi:id="DT1" name="NestedType">
+        <generalization xmi:type="uml:Generalization" xmi:id="GEN_DT" general="DT_BASE"/>
+      </packagedElement>
+      <packagedElement xmi:type="uml:Class" xmi:id="DT_BASE" name="BaseType"/>
+      <packagedElement xmi:type="uml:Class" xmi:id="CL1" name="StatusCode"/>
+    </packagedElement>
+  </uml:Model>
+  <xmi:Extension extender="Enterprise Architect">
+    <elements>
+      <element xmi:idref="FT1" xmi:type="uml:Class" name="SampleFeature" scope="public">
+        <model package="PKG1"/>
+        <properties documentation="Fixture description" stereotype="FeatureType" isAbstract="false"/>
+        <tags>
+          <tag name="SOSI_navn" value="SAMPLE" modelElement="FT1"/>
+        </tags>
+        <attributes>
+          <attribute xmi:idref="A_GEOM" name="GEOM" scope="Public">
+            <documentation value="Geometry attribute"/>
+            <properties type="GM_Surface"/>
+            <bounds lower="1" upper="1"/>
+            <tags>
+              <tag name="SOSI_navn" value="GEOM" modelElement="A_GEOM"/>
+            </tags>
+          </attribute>
+          <attribute xmi:idref="A_STATUS" name="STATUS" scope="Public">
+            <documentation value="Status flag"/>
+            <properties type="StatusCode"/>
+            <bounds lower="0" upper="*"/>
+          </attribute>
+          <attribute xmi:idref="A_DETAILS" name="DETAILS" scope="Public">
+            <documentation value="Nested details"/>
+            <properties type="NestedType"/>
+            <bounds lower="1" upper="1"/>
+          </attribute>
+        </attributes>
+      </element>
+      <element xmi:idref="DT1" xmi:type="uml:Class" name="NestedType" scope="public">
+        <model package="PKG1"/>
+        <properties documentation="Details container" stereotype="dataType" isAbstract="false"/>
+        <attributes>
+          <attribute xmi:idref="A_CHILD" name="CHILD_NAME" scope="Public">
+            <documentation value="Name inside nested type"/>
+            <properties type="CharacterString"/>
+            <bounds lower="1" upper="1"/>
+          </attribute>
+        </attributes>
+      </element>
+      <element xmi:idref="DT_BASE" xmi:type="uml:Class" name="BaseType" scope="public">
+        <model package="PKG1"/>
+        <properties stereotype="dataType" isAbstract="false"/>
+        <attributes>
+          <attribute xmi:idref="A_BASE" name="BASE_ATTR" scope="Public">
+            <documentation value="Inherited value"/>
+            <properties type="Integer"/>
+            <bounds lower="0" upper="1"/>
+          </attribute>
+        </attributes>
+      </element>
+      <element xmi:idref="CL1" xmi:type="uml:Class" name="StatusCode" scope="public">
+        <model package="PKG1"/>
+        <properties documentation="Status values" stereotype="CodeList" isAbstract="false"/>
+        <tags>
+          <tag name="asDictionary" value="false" modelElement="CL1"/>
+          <tag name="codeList" value="https://example.org/codes/status" modelElement="CL1"/>
+        </tags>
+        <attributes>
+          <attribute xmi:idref="C_ACTIVE" name="ACTIVE" scope="Public">
+            <documentation value="Active state"/>
+          </attribute>
+          <attribute xmi:idref="C_RET" name="RETIRED" scope="Public">
+            <documentation value="Retired state"/>
+          </attribute>
+        </attributes>
+      </element>
+    </elements>
+    <connectors>
+      <connector xmi:idref="CONN1">
+        <source xmi:idref="FT1">
+          <role visibility="Public"/>
+          <type multiplicity="1" aggregation="none"/>
+          <modifiers isNavigable="false"/>
+        </source>
+        <target xmi:idref="DT_BASE">
+          <role name="base" visibility="Public"/>
+          <type multiplicity="0..1" aggregation="none"/>
+          <modifiers isNavigable="true"/>
+        </target>
+        <properties ea_type="Association" direction="Source -&gt; Destination"/>
+      </connector>
+    </connectors>
+  </xmi:Extension>
+</xmi:XMI>
