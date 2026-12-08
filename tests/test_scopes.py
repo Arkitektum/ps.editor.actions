@@ -61,7 +61,7 @@ class ScopeRenderingTests(unittest.TestCase):
 
         with patch.object(product_spec, "load_feature_types", return_value=[]), patch.object(
             product_spec, "load_feature_types_from_xmi", return_value=[]
-        ), patch.object(
+        ), patch.object(product_spec, "_load_ea_diagrams", return_value=[]), patch.object(
             product_spec, "_build_feature_catalogue_assets", side_effect=fake_assets
         ), patch.object(product_spec, "_write_text_file", side_effect=fake_write):
             scopes_text = product_spec._build_scope_catalogues(

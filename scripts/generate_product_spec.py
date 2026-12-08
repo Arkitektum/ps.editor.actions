@@ -47,6 +47,8 @@ from puml.feature_types import (  # noqa: E402
     render_feature_types_to_puml,
     render_overview_diagram,
 )
+from xmi.diagram_svg import render_diagram_svg  # noqa: E402
+from xmi.diagrams import EaDiagram, load_diagrams_from_xmi, select_main_diagram  # noqa: E402
 from xmi.feature_catalog import load_feature_types_from_xmi  # noqa: E402
 
 
@@ -382,10 +384,20 @@ def _build_scope_catalogues(
         if not source and generator != "postgis":
             raise ValueError(f"Scope '{scope_name}' is missing a source (path or URL).")
 
+        # EA's own diagrams (XMI only); empty → the generated PlantUML diagrams are used.
+        ea_diagrams: list[EaDiagram] = []
+
         if generator == "xmi":
             # "package"/"package_name": use only one package when the XMI file holds
             # several (set by ps.editor.web when a package is picked in the search).
             feature_types = load_feature_types_from_xmi(
+                source,
+                username=xmi_username or "sosi",
+                password=xmi_password or "sosi",
+                package=_scope_str(scope, "package"),
+                package_name=_scope_str(scope, "package_name"),
+            )
+            ea_diagrams = _load_ea_diagrams(
                 source,
                 username=xmi_username or "sosi",
                 password=xmi_password or "sosi",
@@ -458,7 +470,11 @@ def _build_scope_catalogues(
             print(f"[paths] scope_pygeoapi_gpkg={assets['pygeoapi_gpkg_path']}")
 
         scope_includes: list[IncludeResource] = []
-        diagrams_markdown = _build_diagrams_markdown(assets, scope_name)
+        ea_files = _write_ea_diagrams(ea_diagrams, scope_dir, scope_slug)
+        if ea_files:
+            diagrams_markdown = _build_ea_diagrams_markdown(ea_files, scope_name)
+        else:
+            diagrams_markdown = _build_diagrams_markdown(assets, scope_name)
         uml_placeholder = (
             "incl_featuretypes_xmi_uml" if generator == "xmi" else "incl_featuretypes_uml"
         )
@@ -493,7 +509,10 @@ def _build_scope_catalogues(
             # model has multiple packages — it's the compact, navigable view.
             # Fall back to the combined main diagram otherwise.
             overview_uml_path = assets.get("overview_uml_path")
-            if isinstance(overview_uml_path, Path):
+            main_diagram = select_main_diagram(diagram for diagram, _ in ea_files)
+            if main_diagram is not None:
+                front_png = next(name for diagram, name in ea_files if diagram is main_diagram)
+            elif isinstance(overview_uml_path, Path):
                 front_png = overview_uml_path.with_suffix(".png").name
             else:
                 front_png = f"{scope_slug}_feature_catalogue.png"
@@ -730,6 +749,62 @@ def _format_source_reference(url: str, generator: str) -> str:
             label = "SOSI UML XMI-fil"
 
     return f"**Kilde:** [{label}]({url})"
+
+
+_EA_DIAGRAM_INFIX = "_diagram_"
+
+
+def _load_ea_diagrams(source: str, **kwargs: Any) -> list[EaDiagram]:
+    """EA diagrams in the scope's XMI file. Best effort: a failure keeps PlantUML."""
+    try:
+        return load_diagrams_from_xmi(source, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - diagrams must never stop generation
+        print(f"::warning::Kunne ikke lese EA-diagrammer fra {source}: {exc}")
+        return []
+
+
+def _write_ea_diagrams(
+    diagrams: Sequence[EaDiagram], scope_dir: Path, scope_slug: str
+) -> list[tuple[EaDiagram, str]]:
+    """Write one SVG per EA diagram; returns (diagram, file name) in model order.
+
+    SVGs from an earlier run are removed first, so a renamed or deleted EA diagram does
+    not linger in the repository.
+    """
+    prefix = f"{scope_slug}{_EA_DIAGRAM_INFIX}"
+    if scope_dir.is_dir():
+        for stale in scope_dir.glob(f"{prefix}*.svg"):
+            stale.unlink()
+    written: list[tuple[EaDiagram, str]] = []
+    used: set[str] = set()
+    for diagram in diagrams:
+        base = f"{prefix}{_slugify_package_name(diagram.name)}"
+        name, n = f"{base}.svg", 2
+        while name in used:
+            name, n = f"{base}_{n}.svg", n + 1
+        try:
+            svg = render_diagram_svg(diagram)
+        except Exception as exc:  # noqa: BLE001 - one odd diagram must not stop generation
+            print(f"::warning::Kunne ikke tegne EA-diagrammet «{diagram.name}»: {exc}")
+            continue
+        used.add(name)
+        _write_text_file(scope_dir / name, svg)
+        written.append((diagram, name))
+    return written
+
+
+def _build_ea_diagrams_markdown(files: Sequence[tuple[EaDiagram, str]], scope_name: str) -> str:
+    """One section per EA diagram: its name, its EA documentation and the SVG."""
+    sections: list[str] = []
+    for diagram, name in files:
+        sections.append(f"#### {diagram.name}")
+        sections.append("")
+        if diagram.documentation:
+            sections.append(diagram.documentation)
+            sections.append("")
+        sections.append(_format_png_embed(f"{scope_name} - {diagram.name}", name))
+        sections.append("")
+    return "\n".join(sections).strip()
 
 
 def _select_front_page_uml(assets: Mapping[str, Any]) -> str:

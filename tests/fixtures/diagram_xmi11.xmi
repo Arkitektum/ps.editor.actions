@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Syntetisk XMI 1.1-eksport (Enterprise Architect-format) med diagramlayout. -->
+<XMI xmi.version="1.1" xmlns:UML="omg.org/UML1.3">
+  <XMI.content>
+    <UML:Model name="EA Model" xmi.id="MX_EAID_00000000_0000_0000_0000_000000000000">
+      <UML:Namespace.ownedElement>
+        <UML:Package name="Testmodell" xmi.id="EAPK_AAAAAAAA_0000_0000_0000_000000000001">
+          <UML:Namespace.ownedElement>
+            <UML:Class name="Bygning" xmi.id="EAID_B1000000_0000_0000_0000_000000000001" namespace="EAPK_AAAAAAAA_0000_0000_0000_000000000001" isAbstract="false">
+              <UML:ModelElement.stereotype><UML:Stereotype name="FeatureType"/></UML:ModelElement.stereotype>
+              <UML:ModelElement.taggedValue>
+                <UML:TaggedValue tag="documentation" value="En bygning."/>
+                <UML:TaggedValue tag="ea_stype" value="Class"/>
+              </UML:ModelElement.taggedValue>
+              <UML:ModelElement.constraint>
+                <UML:Constraint name="Høyde over null"/>
+              </UML:ModelElement.constraint>
+              <UML:Classifier.feature>
+                <UML:Attribute name="status" visibility="public">
+                  <UML:ModelElement.taggedValue>
+                    <UML:TaggedValue tag="type" value="Bygningsstatus"/>
+                    <UML:TaggedValue tag="lowerBound" value="0"/>
+                    <UML:TaggedValue tag="upperBound" value="1"/>
+                    <UML:TaggedValue tag="ea_guid" value="{A1000000-0000-0000-0000-000000000001}"/>
+                  </UML:ModelElement.taggedValue>
+                </UML:Attribute>
+                <UML:Attribute name="bygningsnummer" visibility="public">
+                  <UML:ModelElement.taggedValue>
+                    <UML:TaggedValue tag="type" value="Integer"/>
+                    <UML:TaggedValue tag="lowerBound" value="1"/>
+                    <UML:TaggedValue tag="upperBound" value="1"/>
+                    <UML:TaggedValue tag="ea_guid" value="{A2000000-0000-0000-0000-000000000002}"/>
+                  </UML:ModelElement.taggedValue>
+                </UML:Attribute>
+                <UML:Attribute name="hemmelig" visibility="public">
+                  <UML:ModelElement.taggedValue>
+                    <UML:TaggedValue tag="type" value="CharacterString"/>
+                    <UML:TaggedValue tag="lowerBound" value="0"/>
+                    <UML:TaggedValue tag="upperBound" value="*"/>
+                    <UML:TaggedValue tag="ea_guid" value="{A3000000-0000-0000-0000-000000000003}"/>
+                  </UML:ModelElement.taggedValue>
+                </UML:Attribute>
+              </UML:Classifier.feature>
+            </UML:Class>
+            <UML:Class name="Bygningsstatus" xmi.id="EAID_B2000000_0000_0000_0000_000000000002" namespace="EAPK_AAAAAAAA_0000_0000_0000_000000000001">
+              <UML:ModelElement.stereotype><UML:Stereotype name="CodeList"/></UML:ModelElement.stereotype>
+            </UML:Class>
+            <UML:Class name="Etasjeplan" xmi.id="EAID_B3000000_0000_0000_0000_000000000003" namespace="EAPK_AAAAAAAA_0000_0000_0000_000000000001">
+              <UML:ModelElement.stereotype><UML:Stereotype name="enumeration"/></UML:ModelElement.stereotype>
+              <UML:Classifier.feature>
+                <UML:Attribute name="hovedetasje" visibility="public">
+                  <UML:Attribute.initialValue><UML:Expression body="1"/></UML:Attribute.initialValue>
+                </UML:Attribute>
+                <UML:Attribute name="kjeller" visibility="public">
+                  <UML:Attribute.initialValue><UML:Expression body="2"/></UML:Attribute.initialValue>
+                </UML:Attribute>
+              </UML:Classifier.feature>
+            </UML:Class>
+            <UML:Comment xmi.id="EAID_C1000000_0000_0000_0000_000000000001" name="">
+              <UML:ModelElement.taggedValue>
+                <UML:TaggedValue tag="documentation" value="Notat med &amp;#229; og &amp;#248;."/>
+                <UML:TaggedValue tag="ea_stype" value="Note"/>
+              </UML:ModelElement.taggedValue>
+            </UML:Comment>
+            <UML:Generalization subtype="EAID_B1000000_0000_0000_0000_000000000001" supertype="EAID_F1000000_0000_0000_0000_000000000001" xmi.id="EAID_G1000000_0000_0000_0000_000000000001">
+              <UML:ModelElement.taggedValue><UML:TaggedValue tag="ea_type" value="Generalization"/></UML:ModelElement.taggedValue>
+            </UML:Generalization>
+            <UML:Generalization subtype="EAID_B1000000_0000_0000_0000_000000000001" supertype="EAID_S1000000_0000_0000_0000_000000000001" xmi.id="EAID_G2000000_0000_0000_0000_000000000002">
+              <UML:ModelElement.taggedValue><UML:TaggedValue tag="ea_type" value="Generalization"/></UML:ModelElement.taggedValue>
+            </UML:Generalization>
+            <UML:Association xmi.id="EAID_AS100000_0000_0000_0000_000000000001" name="">
+              <UML:ModelElement.taggedValue><UML:TaggedValue tag="ea_type" value="Association"/></UML:ModelElement.taggedValue>
+              <UML:Association.connection>
+                <UML:AssociationEnd aggregation="composite" isNavigable="false" type="EAID_B1000000_0000_0000_0000_000000000001"/>
+                <UML:AssociationEnd name="etasje" multiplicity="0..*" aggregation="none" isNavigable="true" type="EAID_B3000000_0000_0000_0000_000000000003"/>
+              </UML:Association.connection>
+            </UML:Association>
+            <UML:Diagram name="Hoveddiagram Testmodell" xmi.id="EAID_D1000000_0000_0000_0000_000000000001" diagramType="ClassDiagram" owner="EAPK_AAAAAAAA_0000_0000_0000_000000000001" toolName="Enterprise Architect 2.5">
+              <UML:ModelElement.taggedValue>
+                <UML:TaggedValue tag="documentation" value="Hovedmodellen."/>
+                <UML:TaggedValue tag="EAStyle" value="ShowPrivate=1;ShowProtected=1;ShowPublic=1;HideParents=0;"/>
+                <UML:TaggedValue tag="styleex" value="SPL=S_B10000=A30000:;Theme=:119;"/>
+              </UML:ModelElement.taggedValue>
+              <UML:Diagram.element>
+                <UML:DiagramElement geometry="Left=40;Top=40;Right=240;Bottom=60;" subject="EAID_B1000000_0000_0000_0000_000000000001" seqno="1" style="DUID=D0000001;Constraint=1;"/>
+                <UML:DiagramElement geometry="Left=320;Top=40;Right=480;Bottom=120;" subject="EAID_B2000000_0000_0000_0000_000000000002" seqno="2" style="DUID=D0000002;Tag=1;"/>
+                <UML:DiagramElement geometry="Left=40;Top=240;Right=200;Bottom=320;" subject="EAID_B3000000_0000_0000_0000_000000000003" seqno="3" style="DUID=D0000003;"/>
+                <UML:DiagramElement geometry="Left=320;Top=240;Right=480;Bottom=300;" subject="EAID_C1000000_0000_0000_0000_000000000001" seqno="4" style="DUID=D0000004;"/>
+                <UML:DiagramElement geometry="Left=40;Top=360;Right=200;Bottom=400;" subject="EAID_F1000000_0000_0000_0000_000000000001" seqno="5" style="DUID=D0000005;"/>
+                <UML:DiagramElement geometry="Left=320;Top=360;Right=480;Bottom=400;" subject="EAID_E1000000_0000_0000_0000_000000000001" seqno="6" style="DUID=D0000006;"/>
+                <UML:DiagramElement geometry="SX=0;SY=-10;EX=0;EY=40;EDGE=3;$LLB=;LLT=;LMT=;LMB=;LRT=;LRB=;IRHS=;ILHS=;Path=120:-150$;" subject="EAID_AS100000_0000_0000_0000_000000000001" style="Mode=3;EOID=D0000003;SOID=D0000001;Color=-1;LWidth=0;Hidden=0;"/>
+                <UML:DiagramElement geometry="SX=0;SY=0;EX=0;EY=0;EDGE=3;Path=;" subject="EAID_G1000000_0000_0000_0000_000000000001" style="Mode=3;EOID=D0000005;SOID=D0000001;TREE=LV;Hidden=0;"/>
+              </UML:Diagram.element>
+            </UML:Diagram>
+          </UML:Namespace.ownedElement>
+        </UML:Package>
+        <UML:Package name="Annen pakke" xmi.id="EAPK_BBBBBBBB_0000_0000_0000_000000000002">
+          <UML:Namespace.ownedElement>
+            <UML:Diagram name="Annet diagram" xmi.id="EAID_D2000000_0000_0000_0000_000000000002" diagramType="ClassDiagram" owner="EAPK_BBBBBBBB_0000_0000_0000_000000000002">
+              <UML:Diagram.element>
+                <UML:DiagramElement geometry="Left=10;Top=10;Right=100;Bottom=50;" subject="EAID_B2000000_0000_0000_0000_000000000002" seqno="1" style="DUID=D0000010;"/>
+              </UML:Diagram.element>
+            </UML:Diagram>
+          </UML:Namespace.ownedElement>
+        </UML:Package>
+      </UML:Namespace.ownedElement>
+    </UML:Model>
+    <UML:TaggedValue tag="asDictionary" xmi.id="EAID_TV100000_0000_0000_0000_000000000001" value="true#NOTES#Values: true,false" modelElement="EAID_B2000000_0000_0000_0000_000000000002"/>
+    <UML:TaggedValue tag="codeList" xmi.id="EAID_TV200000_0000_0000_0000_000000000002" value="https://register.example/bygningsstatus" modelElement="EAID_B2000000_0000_0000_0000_000000000002"/>
+    <UML:TaggedValue tag="SOSI_navn" xmi.id="EAID_TV300000_0000_0000_0000_000000000003" modelElement="EAID_B2000000_0000_0000_0000_000000000002"/>
+    <!-- Rest etter et slettet diagram: skal ikke tegnes noe sted. -->
+    <UML:DiagramElement geometry="Left=0;Top=0;Right=50;Bottom=50;" subject="EAID_B2000000_0000_0000_0000_000000000002" seqno="9" style="DUID=DEADBEEF;"/>
+  </XMI.content>
+  <XMI.extensions xmi.extender="Enterprise Architect 2.5">
+    <EAStub xmi.id="EAID_F1000000_0000_0000_0000_000000000001" name="Fellesegenskaper" UMLType="Class"/>
+    <EAStub xmi.id="EAID_S1000000_0000_0000_0000_000000000001" name="SOSI_Objekt" UMLType="Class"/>
+    <EAStub xmi.id="EAPK_E1000000_0000_0000_0000_000000000001" name="Generelle typer" UMLType="Package"/>
+  </XMI.extensions>
+</XMI>

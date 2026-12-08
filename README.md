@@ -576,6 +576,46 @@ Path("feature_catalogue.json").write_text(json.dumps(feature_types, indent=2, en
 
 The helper understands both local files and remote URLs. When downloading from `sosi.geonorge.no` the default `sosi`/`sosi` credentials are supplied automatically, but you can override them via the `username` and `password` arguments if needed. When the XMI path is used, generated artefacts follow the `<slug>_xmi_feature_catalogue.*` naming scheme to make side-by-side comparisons with OGC sources easier.
 
+### Enterprise Architect diagrams
+
+A scope with `generator: xmi` gets the modeller's own EA diagrams instead of the PlantUML
+ones. EA stores every diagram in the XMI file with the position of each element and the
+route of each connector; `xmi.diagrams` reads that layout and `xmi.diagram_svg` draws it as
+SVG. The scope's `objektkatalog.md` gets one section per EA diagram (name, EA
+documentation, image), written as `<scope>_diagram_<diagram name>.svg`, and the front page
+shows the «Hoveddiagram» (or overview) of the outermost package. SVGs from an earlier run
+are removed first, so a renamed diagram does not linger. When the file has no diagrams —
+or is an XMI 2.1 export, which is not supported yet — the PlantUML diagrams are used as
+before. `package`/`package_name` on the scope limit the diagrams to that package.
+
+```python
+from pathlib import Path
+from xmi.diagrams import load_diagrams_from_xmi
+from xmi.diagram_svg import render_diagram_svg
+
+for diagram in load_diagrams_from_xmi("Plan-5.0.xml", package="EAPK_…"):
+    Path(f"{diagram.name}.svg").write_text(render_diagram_svg(diagram), encoding="utf-8")
+```
+
+What is taken from EA: box positions and sizes, connector anchors and bend points
+(`Path`), EA's tree styles, `Pkg::Name` for classes from another package, supertypes that
+are not on the diagram (top right), attributes hidden per element (`AttPub=0` …) or per
+diagram (the `SPL` list in `styleex`), «tags» and «constraints» compartments, notes,
+boundaries, package boxes and classes from other files (`EAStub`, name only). Like EA, a
+box grows downwards when its compartments do not fit. Not yet taken from EA: hand-placed
+label positions (roles and multiplicities are placed next to the line end) and custom
+fonts/colours other than the fill colour. Attributes are sorted alphabetically (EA's «Sort
+Features Alphabetically»; a user setting that is not in the XMI file).
+
+The SVGs embed a subset of [Carlito](https://github.com/googlefonts/carlito) (metric
+compatible with Calibri, which EA uses) as `PsDiagramSans`, so they look the same in every
+browser, including through `<img>`. About 18 KB per font style; a diagram is typically
+75–110 KB. See [xmi/fonts/README.md](xmi/fonts/README.md).
+
+objektkatalog.geonorge.no shows EA's own PNG of every registered diagram at
+`https://objektkatalog.geonorge.no/diagramimages/{guid}.png`; `EaDiagram.guid` gives that
+`{guid}`.
+
 ## License
 
-This repository is licensed under the MIT License, see [LICENSE](LICENSE). Exception: `shapechange/data/StandardMapEntries_sosi.xml` is taken from [kartverket/ShapeChange-Add-In](https://github.com/kartverket/ShapeChange-Add-In) and remains under [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html).
+This repository is licensed under the MIT License, see [LICENSE](LICENSE). Exception: `shapechange/data/StandardMapEntries_sosi.xml` is taken from [kartverket/ShapeChange-Add-In](https://github.com/kartverket/ShapeChange-Add-In) and remains under [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html). The font subset in `xmi/fonts/` is derived from Carlito and is under the [SIL Open Font License 1.1](xmi/fonts/OFL.txt).
