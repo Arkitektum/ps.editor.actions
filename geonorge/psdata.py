@@ -418,16 +418,19 @@ def _build_identification_extent(
                 }
             )
 
+    # Tidsmessig utstrekning kun når metadataene oppgir gyldighetsperiode. Publiserings-
+    # og oppdateringsdato sier når posten ble laget/endret, ikke hvilken periode dataene
+    # gjelder for. Mangler én av datoene, vises bare den som finnes.
     temporal = None
-    temporal_start = _parse_date(metadata.get("DatePublished"))
-    temporal_end = _parse_date(metadata.get("DateUpdated"))
+    temporal_start = _parse_date(metadata.get("DateMetadataValidFrom"))
+    temporal_end = _parse_date(metadata.get("DateMetadataValidTo"))
     if temporal_start or temporal_end:
         temporal = _compact_mapping(
             {
                 "timePeriod": _compact_mapping(
                     {
-                        "beginPosition": temporal_start or temporal_end,
-                        "endPosition": temporal_end or temporal_start,
+                        "beginPosition": temporal_start,
+                        "endPosition": temporal_end,
                     }
                 ),
             }
