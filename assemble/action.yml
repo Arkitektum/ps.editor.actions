@@ -31,6 +31,9 @@ inputs:
   updated:
     description: Optional override for the updated field in the rendered specification.
     required: false
+  created:
+    description: Date the product specification was created (YYYY-MM-DD), e.g. the first commit of its config file. Shown as "Opprettet dato" under "Om spesifikasjonen".
+    required: false
   repo-raw-base:
     description: >-
       Raw base URL of the repository (e.g. https://raw.githubusercontent.com/{owner}/{repo}/{ref}).
@@ -80,6 +83,9 @@ runs:
         fi
         if [ -n "${{ inputs.updated }}" ]; then
           ARGS+=("--updated" "${{ inputs.updated }}")
+        fi
+        if [ -n "${{ inputs.created }}" ]; then
+          ARGS+=("--created" "${{ inputs.created }}")
         fi
         if [ -n "${{ inputs.repo-raw-base }}" ]; then
           ARGS+=("--repo-raw-base" "${{ inputs.repo-raw-base }}" "--repo-root" "$GITHUB_WORKSPACE")

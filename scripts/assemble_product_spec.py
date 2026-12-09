@@ -173,7 +173,7 @@ def _write_specification_contact(psdata_path: Path) -> None:
 # speiler malen data/template/ps.md.hbs. Datamodell-kapittelet telles fra feature_catalogue
 # .json (objektkatalog), ikke psdata. Frontend leser dette som `chapterAutofill`.
 _CHAPTER_PSDATA_PATHS: dict[str, list[str]] = {
-    "om_spesifikasjonen": ["date", "language", "contact"],
+    "om_spesifikasjonen": ["language", "contact"],
     "om_produktet": [
         "identificationSection.abstract",
         "identificationSection.keyword",
@@ -310,6 +310,7 @@ def assemble_product_specification(
     xmi_feature_catalogue_uml: Path | None,
     xmi_feature_catalogue_png: Path | None,
     updated: str | None,
+    created: str | None = None,
     strip_empty_headings: bool = True,
     repo_raw_base: str | None = None,
     repo_root: Path | None = None,
@@ -386,6 +387,7 @@ def assemble_product_specification(
         psdata_path,
         includes=includes,
         updated=updated,
+        created=created,
     )
 
     if strip_empty_headings:
@@ -453,6 +455,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Optional override for the 'updated' metadata field in the rendered specification.",
     )
     parser.add_argument(
+        "--created",
+        help="Date the product specification was created (YYYY-MM-DD), shown under 'Om spesifikasjonen'.",
+    )
+    parser.add_argument(
         "--keep-empty-headings",
         action="store_true",
         help="Preserve headings even if their sections are empty after templating.",
@@ -493,6 +499,7 @@ def main(argv: list[str] | None = None) -> int:
             xmi_feature_catalogue_uml=args.xmi_feature_catalogue_uml,
             xmi_feature_catalogue_png=args.xmi_feature_catalogue_png,
             updated=args.updated,
+            created=args.created,
             strip_empty_headings=not args.keep_empty_headings,
             repo_raw_base=args.repo_raw_base,
             repo_root=args.repo_root,

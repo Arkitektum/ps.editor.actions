@@ -168,7 +168,12 @@ class IncludeResource:
     content: str
 
 
-def build_context(psdata: Mapping[str, Any], *, updated: str | None = None) -> dict[str, Any]:
+def build_context(
+    psdata: Mapping[str, Any],
+    *,
+    updated: str | None = None,
+    created: str | None = None,
+) -> dict[str, Any]:
     """Build the template context from the psdata JSON payload.
 
     Parameters
@@ -180,6 +185,11 @@ def build_context(psdata: Mapping[str, Any], *, updated: str | None = None) -> d
         Optional explicit value to use for the ``updated`` front matter field.
         When omitted the function attempts to use
         ``psdata['metadata']['metadataDate']`` if present.
+    created:
+        Date the product specification itself was created (first commit of its
+        config file). Together with ``updated`` it fills ``specificationDate`` —
+        the specification's own dates under "Om spesifikasjonen", which must not
+        be confused with the dataset dates from Geonorge.
     """
 
     if not isinstance(psdata, Mapping):
@@ -194,6 +204,13 @@ def build_context(psdata: Mapping[str, Any], *, updated: str | None = None) -> d
         metadata_date = metadata.get("metadataDate")
         if isinstance(metadata_date, str):
             context["updated"] = metadata_date
+
+    # Spesifikasjonens egne datoer (ikke datasettets fra Geonorge-metadata).
+    context["specificationDate"] = {
+        key: value
+        for key, value in (("creation", created), ("revision", updated))
+        if value
+    }
 
     ref_section = context.get("referenceSystemSection")
     if isinstance(ref_section, Mapping):
@@ -371,12 +388,13 @@ def render_template(
     *,
     includes: Sequence[IncludeResource] | None = None,
     updated: str | None = None,
+    created: str | None = None,
 ) -> str:
     """Render a template from paths to the template and psdata JSON file."""
 
     template_text = template_path.read_text(encoding="utf-8")
     psdata = json.loads(psdata_path.read_text(encoding="utf-8"))
-    context = build_context(psdata, updated=updated)
+    context = build_context(psdata, updated=updated, created=created)
     return render_product_specification(template_text, context, resources=includes)
 
 
@@ -937,6 +955,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--updated",
         help="Optional override for the 'updated' front matter field",
     )
+    parser.add_argument(
+        "--created",
+        help="Date the product specification was created (YYYY-MM-DD)",
+    )
 
     args = parser.parse_args(argv)
 
@@ -963,6 +985,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.psdata,
         includes=all_resources,
         updated=args.updated,
+        created=args.created,
     )
 
     if args.output:

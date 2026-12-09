@@ -36,6 +36,9 @@ inputs:
   updated:
     description: Optional override for the updated field in the rendered specification.
     required: false
+  created:
+    description: Date the product specification was created (YYYY-MM-DD), e.g. the first commit of its config file. Shown as "Opprettet dato" under "Om spesifikasjonen".
+    required: false
   xmi-model:
     description: Optional path or URL to a SOSI UML XMI feature catalogue. When provided the OGC API input is ignored.
     required: false
@@ -180,6 +183,9 @@ runs:
         fi
         if [ -n "${{ inputs.updated }}" ]; then
           ARGS+=("--updated" "${{ inputs.updated }}")
+        fi
+        if [ -n "${{ inputs.created }}" ]; then
+          ARGS+=("--created" "${{ inputs.created }}")
         fi
         if [ -n "${{ inputs.spec-url }}" ]; then
           ARGS+=("--spec-url" "${{ inputs.spec-url }}")

@@ -926,6 +926,7 @@ def generate_product_specification(
     slug_override: str | None,
     template_path: Path,
     updated: str | None,
+    created: str | None = None,
     xmi_model: str | Path | None = None,
     xmi_username: str | None = None,
     xmi_password: str | None = None,
@@ -1072,7 +1073,7 @@ def generate_product_specification(
                 ),
             )
 
-    context = build_context(psdata, updated=updated)
+    context = build_context(psdata, updated=updated, created=created)
     scope_links = _build_scope_catalogues(
         context=context,
         scopes=scopes or [],
@@ -1105,6 +1106,7 @@ def generate_product_specification(
             psdata_path,
             includes=includes,
             updated=updated,
+            created=created,
         )
         _write_text_file(spec_markdown_path, spec_markdown)
 
@@ -1182,6 +1184,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--updated",
         help="Optional override for the 'updated' metadata field in the rendered specification.",
+    )
+    parser.add_argument(
+        "--created",
+        help="Date the product specification was created (YYYY-MM-DD), shown under 'Om spesifikasjonen'.",
     )
     parser.add_argument(
         "--xmi-model",
@@ -1321,6 +1327,7 @@ def main(argv: list[str] | None = None) -> int:
             slug_override=args.slug_override,
             template_path=template_path,
             updated=args.updated,
+            created=args.created,
             xmi_model=args.xmi_model,
             xmi_username=args.xmi_username,
             xmi_password=args.xmi_password,
