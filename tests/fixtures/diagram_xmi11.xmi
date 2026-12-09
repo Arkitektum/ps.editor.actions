@@ -11,6 +11,7 @@
               <UML:ModelElement.taggedValue>
                 <UML:TaggedValue tag="documentation" value="En bygning."/>
                 <UML:TaggedValue tag="ea_stype" value="Class"/>
+                <UML:TaggedValue tag="style" value="BackColor=10092287;BorderColor=0;BorderWidth=1;FontColor=0;BorderStyle=0;"/>
               </UML:ModelElement.taggedValue>
               <UML:ModelElement.constraint>
                 <UML:Constraint name="Høyde over null"/>
@@ -82,23 +83,29 @@
                 <UML:TaggedValue tag="styleex" value="SPL=S_B10000=A30000:;Theme=:119;"/>
               </UML:ModelElement.taggedValue>
               <UML:Diagram.element>
-                <UML:DiagramElement geometry="Left=40;Top=40;Right=240;Bottom=60;" subject="EAID_B1000000_0000_0000_0000_000000000001" seqno="1" style="DUID=D0000001;Constraint=1;"/>
+                <UML:DiagramElement geometry="Left=40;Top=40;Right=240;Bottom=60;" subject="EAID_B1000000_0000_0000_0000_000000000001" seqno="1" style="BCol=16777215;BFol=-1;LCol=-1;LWth=-1;DUID=D0000001;Constraint=1;"/>
                 <UML:DiagramElement geometry="Left=320;Top=40;Right=480;Bottom=120;" subject="EAID_B2000000_0000_0000_0000_000000000002" seqno="2" style="DUID=D0000002;Tag=1;"/>
                 <UML:DiagramElement geometry="Left=40;Top=240;Right=200;Bottom=320;" subject="EAID_B3000000_0000_0000_0000_000000000003" seqno="3" style="DUID=D0000003;"/>
                 <UML:DiagramElement geometry="Left=320;Top=240;Right=480;Bottom=300;" subject="EAID_C1000000_0000_0000_0000_000000000001" seqno="4" style="DUID=D0000004;"/>
                 <UML:DiagramElement geometry="Left=40;Top=360;Right=200;Bottom=400;" subject="EAID_F1000000_0000_0000_0000_000000000001" seqno="5" style="DUID=D0000005;"/>
                 <UML:DiagramElement geometry="Left=320;Top=360;Right=480;Bottom=400;" subject="EAID_E1000000_0000_0000_0000_000000000001" seqno="6" style="DUID=D0000006;"/>
-                <UML:DiagramElement geometry="SX=0;SY=-10;EX=0;EY=40;EDGE=3;$LLB=;LLT=;LMT=;LMB=;LRT=;LRB=;IRHS=;ILHS=;Path=120:-150$;" subject="EAID_AS100000_0000_0000_0000_000000000001" style="Mode=3;EOID=D0000003;SOID=D0000001;Color=-1;LWidth=0;Hidden=0;"/>
+                <UML:DiagramElement geometry="SX=0;SY=-10;EX=0;EY=40;EDGE=3;$LLB=;LLT=;LMT=;LMB=;LRT=CX=47:CY=14:OX=12:OY=-17:HDN=0:BLD=0:ITA=0:UND=0:CLR=-1:ALN=1:DIR=0:ROT=0;LRB=CX=22:CY=14:OX=0:OY=0:HDN=1:BLD=0:ITA=0:UND=0:CLR=-1:ALN=1:DIR=0:ROT=0;IRHS=;ILHS=;Path=120:-150$;" subject="EAID_AS100000_0000_0000_0000_000000000001" style="Mode=3;EOID=D0000003;SOID=D0000001;Color=-1;LWidth=0;Hidden=0;"/>
                 <UML:DiagramElement geometry="SX=0;SY=0;EX=0;EY=0;EDGE=3;Path=;" subject="EAID_G1000000_0000_0000_0000_000000000001" style="Mode=3;EOID=D0000005;SOID=D0000001;TREE=LV;Hidden=0;"/>
               </UML:Diagram.element>
             </UML:Diagram>
           </UML:Namespace.ownedElement>
         </UML:Package>
         <UML:Package name="Annen pakke" xmi.id="EAPK_BBBBBBBB_0000_0000_0000_000000000002">
+          <UML:ModelElement.stereotype><UML:Stereotype xmi.idref="EAID_ST000000_0000_0000_0000_000000000001"/></UML:ModelElement.stereotype>
           <UML:Namespace.ownedElement>
             <UML:Diagram name="Annet diagram" xmi.id="EAID_D2000000_0000_0000_0000_000000000002" diagramType="ClassDiagram" owner="EAPK_BBBBBBBB_0000_0000_0000_000000000002">
+              <UML:ModelElement.taggedValue>
+                <UML:TaggedValue tag="EAStyle" value="HighlightForeign=1;"/>
+              </UML:ModelElement.taggedValue>
               <UML:Diagram.element>
                 <UML:DiagramElement geometry="Left=10;Top=10;Right=100;Bottom=50;" subject="EAID_B2000000_0000_0000_0000_000000000002" seqno="1" style="DUID=D0000010;"/>
+                <!-- Pakken selv: tegnes som EAID_<guid>, er definert som EAPK_<guid>. -->
+                <UML:DiagramElement geometry="Left=150;Top=10;Right=300;Bottom=90;" subject="EAID_BBBBBBBB_0000_0000_0000_000000000002" seqno="2" style="DUID=D0000011;"/>
               </UML:Diagram.element>
             </UML:Diagram>
           </UML:Namespace.ownedElement>
@@ -110,6 +117,7 @@
     <UML:TaggedValue tag="SOSI_navn" xmi.id="EAID_TV300000_0000_0000_0000_000000000003" modelElement="EAID_B2000000_0000_0000_0000_000000000002"/>
     <!-- Rest etter et slettet diagram: skal ikke tegnes noe sted. -->
     <UML:DiagramElement geometry="Left=0;Top=0;Right=50;Bottom=50;" subject="EAID_B2000000_0000_0000_0000_000000000002" seqno="9" style="DUID=DEADBEEF;"/>
+    <UML:Stereotype name="ApplicationSchema" xmi.id="EAID_ST000000_0000_0000_0000_000000000001"/>
   </XMI.content>
   <XMI.extensions xmi.extender="Enterprise Architect 2.5">
     <EAStub xmi.id="EAID_F1000000_0000_0000_0000_000000000001" name="Fellesegenskaper" UMLType="Class"/>

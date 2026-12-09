@@ -25,15 +25,21 @@ __all__ = ["render_diagram_svg"]
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 FAMILY = "PsDiagramSans"
 
-FONT_SIZE = 8.8  # Calibri 9 pt at EA's 100 % zoom, in diagram units
-LINE = 13.1
+FONT_SIZE = 9.8  # Calibri 10 pt (EA's default) in diagram units — measured on EA's PNGs
+LINE = 13.05
 PAD = 4.0
-INDENT = 16.0  # attribute text after the visibility marker
-MARGIN = 10.0
+HEADER_PAD = 5.3  # above and below the stereotype/name block
+INDENT = 22.0  # attribute and literal text (after the visibility marker)
+MARGIN = 35.0  # EA crops the image to the content plus this margin
+FRAME_TOP = 9.0  # extra room under the frame's name tab
 
-INK = "#000000"
-STROKE = "#8c7b7b"
-FILL = "#fcfbfb"
+INK = "#595959"  # EA theme: names and labels
+FEATURE_INK = "#66413f"  # EA theme: attributes, literals, constraints, tags
+SHADOW = "#d1d1d1"
+EDGE_STROKE = "#69738c"  # EA theme: connectors and their heads
+SHADE = 0.94  # the fill fades to this much of itself at the right edge
+STROKE = "#9a8484"
+FILL = "#faf3f0"  # EA's default theme fill; elements with their own BCol override it
 NOTE_STROKE = "#7f9db9"
 FRAME = "#404040"
 
@@ -113,6 +119,7 @@ class _Canvas:
         self.parts: list[str] = []
         self.styles: set[str] = set()
         self._clip = 0
+        self.defs: dict[str, str] = {}
 
     def text(
         self,
@@ -123,11 +130,14 @@ class _Canvas:
         anchor: str = "start",
         bold: bool = False,
         italic: bool = False,
+        fill: str = "",
     ) -> None:
         if not value:
             return
         self.styles.add(_style_key(bold, italic))
         attrs = [f'x="{x:.1f}"', f'y="{y:.1f}"']
+        if fill and fill != INK:
+            attrs.append(f'fill="{fill}"')
         if anchor != "start":
             attrs.append(f'text-anchor="{anchor}"')
         if bold:
@@ -135,6 +145,31 @@ class _Canvas:
         if italic:
             attrs.append('font-style="italic"')
         self.parts.append(f"<text {' '.join(attrs)}>{escape(value, quote=False)}</text>")
+
+    def gradient(self, color: str) -> str:
+        """EA's element fill: ``color`` on the left, slightly darker on the right."""
+        gid = "g" + color.lstrip("#")
+        if gid not in self.defs:
+            r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+            dark = "#" + "".join(f"{int(c * SHADE):02x}" for c in (r, g, b))
+            self.defs[gid] = (
+                f'<linearGradient id="{gid}"><stop offset="0.25" stop-color="{color}"/>'
+                f'<stop offset="1" stop-color="{dark}"/></linearGradient>'
+            )
+        return f"url(#{gid})"
+
+    def box(self, box: "_Box", fill: str, stroke: str, width: str, *, shadow: bool = True) -> None:
+        w, h = box.right - box.left, box.bottom - box.top
+        if shadow:
+            self.parts.append(
+                f'<rect x="{box.left + 1.5:.1f}" y="{box.top + 1.5:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{SHADOW}"/>'
+            )
+        paint = self.gradient(fill) if fill.startswith("#") else fill
+        extra = f' stroke-width="{width}"' if width else ""
+        self.parts.append(
+            f'<rect x="{box.left:.1f}" y="{box.top:.1f}" width="{w:.1f}" height="{h:.1f}" '
+            f'fill="{paint}" stroke="{stroke}"{extra}/>'
+        )
 
     def raw(self, svg: str) -> None:
         self.parts.append(svg)
@@ -208,45 +243,58 @@ def _class_layout(node: DiagramNode, sort_features: bool):
     if lines:
         compartments.append((label, lines))
     if node.constraints:
-        compartments.append(("constraints", [("", f"{{{c}}}") for c in node.constraints]))
+        # EA wraps a constraint that is wider than the box (attributes are cut off instead).
+        width = node.right - node.left - 2 * PAD - 1
+        compartments.append((
+            "constraints",
+            [("", line) for c in node.constraints for line in _wrap(f"{{{c}}}", width)],
+        ))
     if node.tags:
         compartments.append(("tags", [("", f"{k} = {v}") for k, v in node.tags]))
 
-    height = PAD + (LINE if node.parents else 0) + LINE * len(header) + PAD
+    height = HEADER_PAD + (LINE if node.parents else 0) + LINE * len(header) + HEADER_PAD
     for comp_label, comp_lines in compartments:
         height += 2 + (LINE if comp_label else 0) + LINE * len(comp_lines) + PAD
     return header, compartments, height
 
 
+def _line_width(node: DiagramNode) -> str:
+    try:
+        width = int(node.style.get("LWth", "-1"))
+    except ValueError:
+        return ""
+    return "" if width <= 1 else f"{width * 0.8:.1f}"
+
+
 def _draw_class(canvas: _Canvas, node: DiagramNode, box: _Box, sort_features: bool) -> None:
     header, compartments, _ = _class_layout(node, sort_features)
     fill = _ea_color(node.style.get("BCol"), FILL)
+    stroke = _ea_color(node.style.get("LCol"), STROKE)
+    ink = _ea_color(node.style.get("BFol"), INK)
+    feature_ink = _ea_color(node.style.get("BFol"), FEATURE_INK)
+    canvas.box(box, fill, stroke, _line_width(node))
     canvas.clip_start(box)
-    canvas.raw(
-        f'<rect x="{box.left:.1f}" y="{box.top:.1f}" width="{box.right - box.left:.1f}" '
-        f'height="{box.bottom - box.top:.1f}" fill="{fill}" stroke="{STROKE}"/>'
-    )
     baseline = LINE * 0.72
-    y = box.top + PAD
+    y = box.top + HEADER_PAD
     if node.parents:
-        canvas.text(box.right - PAD, y + baseline, ", ".join(node.parents), anchor="end", italic=True)
+        canvas.text(box.right - PAD, y + baseline, ", ".join(node.parents), anchor="end", italic=True, fill=ink)
         y += LINE
     for value, bold, italic in header:
-        canvas.text(box.cx, y + baseline, value, anchor="middle", bold=bold, italic=italic)
+        canvas.text(box.cx, y + baseline, value, anchor="middle", bold=bold, italic=italic, fill=ink)
         y += LINE
-    y += PAD
+    y += HEADER_PAD
     for label, lines in compartments:
-        canvas.raw(f'<line x1="{box.left:.1f}" y1="{y:.1f}" x2="{box.right:.1f}" y2="{y:.1f}" stroke="{STROKE}"/>')
+        canvas.raw(f'<line x1="{box.left:.1f}" y1="{y:.1f}" x2="{box.right:.1f}" y2="{y:.1f}" stroke="{stroke}"/>')
         y += 2
         if label:
-            canvas.text(box.cx, y + baseline, label, anchor="middle", italic=True)
+            canvas.text(box.cx, y + baseline, label, anchor="middle", italic=True, fill=feature_ink)
             y += LINE
         for marker, value in lines:
             if marker:
-                canvas.text(box.left + PAD + 1, y + baseline, marker)
-                canvas.text(box.left + INDENT, y + baseline, value)
-            else:
-                canvas.text(box.left + PAD + 1, y + baseline, value)
+                canvas.text(box.left + PAD + 1, y + baseline, marker, fill=feature_ink)
+            # Literals line up with attribute names; constraints and tags start at the edge.
+            x = box.left + (INDENT if marker or label == "literals" else PAD + 1)
+            canvas.text(x, y + baseline, value, fill=feature_ink)
             y += LINE
         y += PAD
     canvas.clip_end()
@@ -263,30 +311,31 @@ def _draw_note(canvas: _Canvas, node: DiagramNode, box: _Box, *, border: bool) -
         )
     canvas.clip_start(box)
     y = box.top + PAD + 2
-    for line in _wrap(node.text, box.right - box.left - 2 * PAD - (fold if border else 0)):
+    for line in _wrap(node.text, box.right - box.left - 2 * PAD):
         canvas.text(box.left + PAD, y + LINE * 0.72, line)
         y += LINE
     canvas.clip_end()
 
 
 def _draw_package(canvas: _Canvas, node: DiagramNode, box: _Box) -> None:
-    tab_w = min(max(text_width(node.name, bold=True) * 0.5, 30.0), (box.right - box.left) * 0.45)
-    tab_h = 10.0
+    """EA puts «stereotype» and the bold name in the tab, left aligned."""
+    lines = ([(f"«{node.stereotype}»", False)] if node.stereotype else []) + [(node.name, True)]
+    widest = max(text_width(text, bold=bold) for text, bold in lines)
+    tab_w = min(widest + 2 * PAD + 4, box.right - box.left)
+    tab_h = min(LINE * len(lines) + 2 * PAD, (box.bottom - box.top) / 2)
     fill = _ea_color(node.style.get("BCol"), FILL)
-    canvas.raw(
-        f'<rect x="{box.left:.1f}" y="{box.top:.1f}" width="{tab_w:.1f}" height="{tab_h:.1f}" fill="{fill}" stroke="{STROKE}"/>'
-        f'<rect x="{box.left:.1f}" y="{box.top + tab_h:.1f}" width="{box.right - box.left:.1f}" '
-        f'height="{box.bottom - box.top - tab_h:.1f}" fill="{fill}" stroke="{STROKE}"/>'
-    )
-    canvas.text(box.cx, (box.top + tab_h + box.bottom) / 2 + LINE * 0.3, node.name, anchor="middle", bold=True)
+    stroke = _ea_color(node.style.get("LCol"), STROKE)
+    canvas.box(_Box(box.left, box.top, box.left + tab_w, box.top + tab_h), fill, stroke, _line_width(node))
+    canvas.box(_Box(box.left, box.top + tab_h, box.right, box.bottom), fill, stroke, _line_width(node))
+    y = box.top + PAD
+    for text, bold in lines:
+        canvas.text(box.left + PAD + 1, y + LINE * 0.72, text, bold=bold)
+        y += LINE
 
 
 def _draw_stub(canvas: _Canvas, node: DiagramNode, box: _Box) -> None:
-    canvas.raw(
-        f'<rect x="{box.left:.1f}" y="{box.top:.1f}" width="{box.right - box.left:.1f}" '
-        f'height="{box.bottom - box.top:.1f}" fill="{FILL}" stroke="{STROKE}"/>'
-    )
-    canvas.text(box.cx, box.top + PAD + LINE * 0.72, node.name, anchor="middle", bold=True)
+    canvas.box(box, FILL, STROKE, "")
+    canvas.text(box.cx, box.top + HEADER_PAD + LINE * 0.72, node.name, anchor="middle", bold=True)
 
 
 def _draw_boundary(canvas: _Canvas, node: DiagramNode, box: _Box) -> None:
@@ -373,7 +422,9 @@ def _tree_route(edge: DiagramEdge, src: _Box, dst: _Box, start, end) -> list[tup
 def _route(edge: DiagramEdge, src: _Box, dst: _Box, src_center, dst_center) -> list[tuple[float, float]]:
     start = (src_center[0] + edge.start_offset[0], src_center[1] + edge.start_offset[1])
     end = (dst_center[0] + edge.end_offset[0], dst_center[1] + edge.end_offset[1])
-    middle = list(edge.waypoints)
+    # A direct connector (Mode=1) is a straight line; EA keeps, but ignores, the bend
+    # points it had while it was routed by hand.
+    middle = [] if edge.mode == 1 else list(edge.waypoints)
     if not middle:
         tree = _tree_route(edge, src, dst, start, end)
         if tree:
@@ -398,7 +449,7 @@ def _head(tip, frm, kind: str) -> tuple[str, tuple[float, float]]:
         bx, by = tip[0] - ux * length, tip[1] - uy * length
         return (
             f'<path d="M{tip[0]:.1f},{tip[1]:.1f} L{bx + nx * half:.1f},{by + ny * half:.1f} '
-            f'L{bx - nx * half:.1f},{by - ny * half:.1f} Z" fill="#ffffff" stroke="{STROKE}"/>',
+            f'L{bx - nx * half:.1f},{by - ny * half:.1f} Z" fill="#ffffff" stroke="{EDGE_STROKE}"/>',
             (bx, by),
         )
     if kind == "open":
@@ -406,37 +457,76 @@ def _head(tip, frm, kind: str) -> tuple[str, tuple[float, float]]:
         bx, by = tip[0] - ux * length, tip[1] - uy * length
         return (
             f'<path d="M{bx + nx * half:.1f},{by + ny * half:.1f} L{tip[0]:.1f},{tip[1]:.1f} '
-            f'L{bx - nx * half:.1f},{by - ny * half:.1f}" fill="none" stroke="{STROKE}"/>',
+            f'L{bx - nx * half:.1f},{by - ny * half:.1f}" fill="none" stroke="{EDGE_STROKE}"/>',
             tip,
         )
     if kind in ("aggregate", "composite"):
         length, half = 16.0, 4.5
         mx, my = tip[0] - ux * length / 2, tip[1] - uy * length / 2
         fx, fy = tip[0] - ux * length, tip[1] - uy * length
-        fill = STROKE if kind == "composite" else "#ffffff"
+        fill = EDGE_STROKE if kind == "composite" else "#ffffff"
         return (
             f'<path d="M{tip[0]:.1f},{tip[1]:.1f} L{mx + nx * half:.1f},{my + ny * half:.1f} '
-            f'L{fx:.1f},{fy:.1f} L{mx - nx * half:.1f},{my - ny * half:.1f} Z" fill="{fill}" stroke="{STROKE}"/>',
+            f'L{fx:.1f},{fy:.1f} L{mx - nx * half:.1f},{my - ny * half:.1f} Z" fill="{fill}" stroke="{EDGE_STROKE}"/>',
             (fx, fy),
         )
     return "", tip
 
 
-def _end_labels(canvas: _Canvas, tip, frm, role: str, multiplicity: str) -> None:
-    """Role on one side of the line, multiplicity on the other, just outside the box."""
-    ux, uy = _unit(tip, frm)  # pointing away from the box
-    base_x, base_y = tip[0] + ux * 6, tip[1] + uy * 6
-    if abs(uy) >= abs(ux):  # leaves the box through top/bottom
-        y = base_y + (LINE * 0.75 if uy > 0 else -2)
-        canvas.text(base_x - 3, y, role, anchor="end")
-        canvas.text(base_x + 3, y, multiplicity)
-    else:  # leaves through left/right
-        anchor = "start" if ux > 0 else "end"
-        canvas.text(base_x, base_y - 3, role, anchor=anchor)
-        canvas.text(base_x, base_y + LINE * 0.75, multiplicity, anchor=anchor)
+LABEL_H = 14.0  # height EA gives a connector label (CY)
+LABEL_BASELINE = 10.5  # baseline inside that label box
 
 
-def _draw_edge(canvas: _Canvas, edge: DiagramEdge, points: list[tuple[float, float]]) -> None:
+def _side(tip: tuple[float, float], frm: tuple[float, float], box: _Box) -> str:
+    """Which side of ``box`` the connector meets at ``tip``: top, bottom, left or right."""
+    distances = {
+        "top": abs(tip[1] - box.top),
+        "bottom": abs(tip[1] - box.bottom),
+        "left": abs(tip[0] - box.left),
+        "right": abs(tip[0] - box.right),
+    }
+    side = min(distances, key=distances.__getitem__)
+    if distances[side] > 1.0:  # not on the border (should not happen): go by direction
+        dx, dy = frm[0] - tip[0], frm[1] - tip[1]
+        side = ("bottom" if dy > 0 else "top") if abs(dy) >= abs(dx) else ("right" if dx > 0 else "left")
+    return side
+
+
+def _end_labels(
+    canvas: _Canvas,
+    tip: tuple[float, float],
+    frm: tuple[float, float],
+    box: _Box,
+    role: tuple[str, tuple[float, float]],
+    multiplicity: tuple[str, tuple[float, float]],
+    diamond: bool,
+) -> None:
+    """Role and multiplicity where EA puts them by default, moved by the modeller's offset.
+
+    Measured on EA's PNGs: through the top/bottom the role goes left of the line and the
+    multiplicity right of it; through a side the role goes above and the multiplicity
+    below. A diamond at the end pushes the labels further out.
+    """
+    side = _side(tip, frm, box)
+    x, y = tip
+    for (text, (ox, oy)), is_role in ((role, True), (multiplicity, False)):
+        if not text:
+            continue
+        width = text_width(text)
+        if side in ("top", "bottom"):
+            left = x - (6 if diamond else 4) - width if is_role else x + (11 if diamond else 4)
+            gap = 8 if diamond else 1
+            top = y + gap if side == "bottom" else y - gap - LABEL_H
+        else:
+            gap = 3
+            left = x - gap - width if side == "left" else x + gap
+            top = y - 4 - LABEL_H if is_role else y + 3
+        canvas.text(left + ox, top + oy + LABEL_BASELINE, text)
+
+
+def _draw_edge(
+    canvas: _Canvas, edge: DiagramEdge, points: list[tuple[float, float]], src: _Box, dst: _Box
+) -> None:
     if len(points) < 2:
         return
     heads: list[str] = []
@@ -455,6 +545,8 @@ def _draw_edge(canvas: _Canvas, edge: DiagramEdge, points: list[tuple[float, flo
             if assoc_end.aggregation in ("aggregate", "composite"):
                 svg, stop = _head(tip, frm, assoc_end.aggregation)
                 heads.append(svg)
+                if assoc_end.navigable:  # EA draws the arrow just past the diamond
+                    heads.append(_head(stop, frm, "open")[0])
                 if is_source:
                     start = stop
                 else:
@@ -464,26 +556,30 @@ def _draw_edge(canvas: _Canvas, edge: DiagramEdge, points: list[tuple[float, flo
     line = [start, *points[1:-1], end]
     dash = ' stroke-dasharray="5,3"' if dashed else ""
     coords = " ".join(f"{x:.1f},{y:.1f}" for x, y in line)
-    canvas.raw(f'<polyline points="{coords}" fill="none" stroke="{STROKE}"{dash}/>')
+    canvas.raw(f'<polyline points="{coords}" fill="none" stroke="{EDGE_STROKE}"{dash}/>')
     for svg in heads:
         canvas.raw(svg)
     if edge.kind == "association":
-        if not {"LLT", "LLB"} <= edge.hidden_labels:
-            _end_labels(
-                canvas, points[0], points[1],
-                "" if "LLT" in edge.hidden_labels else edge.source_end.role,
-                "" if "LLB" in edge.hidden_labels else edge.source_end.multiplicity,
-            )
-        if not {"LRT", "LRB"} <= edge.hidden_labels:
-            _end_labels(
-                canvas, points[-1], points[-2],
-                "" if "LRT" in edge.hidden_labels else edge.target_end.role,
-                "" if "LRB" in edge.hidden_labels else edge.target_end.multiplicity,
-            )
+        def label(name: str, text: str) -> tuple[str, tuple[float, float]]:
+            hidden = name in edge.hidden_labels
+            return ("" if hidden else text), edge.label_offsets.get(name, (0.0, 0.0))
+
+        diamonds = ("aggregate", "composite")
+        _end_labels(
+            canvas, points[0], points[1], src,
+            label("LLT", edge.source_end.role), label("LLB", edge.source_end.multiplicity),
+            edge.source_end.aggregation in diamonds,
+        )
+        _end_labels(
+            canvas, points[-1], points[-2], dst,
+            label("LRT", edge.target_end.role), label("LRB", edge.target_end.multiplicity),
+            edge.target_end.aggregation in diamonds,
+        )
         if edge.name and "LMT" not in edge.hidden_labels:
             i = len(points) // 2
             a, b = points[i - 1], points[i]
-            canvas.text((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 4, edge.name, anchor="middle")
+            ox, oy = edge.label_offsets.get("LMT", (0.0, 0.0))
+            canvas.text((a[0] + b[0]) / 2 + ox, (a[1] + b[1]) / 2 - 4 + oy, edge.name, anchor="middle")
 
 
 # ── diagram ────────────────────────────────────────────────────────────────
@@ -531,15 +627,25 @@ def render_diagram_svg(
             _draw_package(canvas, node, box)
         elif node.kind == "stub":
             _draw_stub(canvas, node, box)
+    points: list[tuple[float, float]] = []
     for edge in diagram.edges:
         src, dst = boxes.get(edge.source), boxes.get(edge.target)
         if src is None or dst is None:
             continue
-        _draw_edge(canvas, edge, _route(edge, src, dst, centers[edge.source], centers[edge.target]))
+        route = _route(edge, src, dst, centers[edge.source], centers[edge.target])
+        points.extend(route)
+        _draw_edge(canvas, edge, route, src, dst)
 
+    # EA crops the image to what is drawn, plus a margin (and room for the frame tab).
     all_boxes = list(boxes.values()) or [_Box(0, 0, 100, 100)]
-    width = max(b.right for b in all_boxes) + MARGIN
-    height = max(b.bottom for b in all_boxes) + MARGIN
+    left = min([b.left for b in all_boxes] + [x for x, _ in points])
+    top = min([b.top for b in all_boxes] + [y for _, y in points])
+    right = max([b.right for b in all_boxes] + [x for x, _ in points])
+    bottom = max([b.bottom for b in all_boxes] + [y for _, y in points])
+    dx = MARGIN - left
+    dy = MARGIN + (FRAME_TOP if frame else 0) - top
+    width = right + dx + MARGIN
+    height = bottom + dy + MARGIN
 
     head: list[str] = []
     if frame:
@@ -547,10 +653,14 @@ def render_diagram_svg(
         canvas.styles.add("Bold")
         tab = text_width(title, bold=True) + 16
         head.append(
-            f'<rect x="1" y="1" width="{width - 2:.1f}" height="{height - 2:.1f}" fill="#ffffff" stroke="{FRAME}"/>'
-            f'<path d="M1,1 H{tab:.1f} V9 L{tab - 8:.1f},17 H1" fill="#ffffff" stroke="{FRAME}"/>'
-            f'<text x="5" y="12.5" font-weight="bold">{escape(title, quote=False)}</text>'
+            f'<rect x="6" y="6" width="{width - 12:.1f}" height="{height - 12:.1f}" fill="#ffffff" stroke="{FRAME}"/>'
+            f'<path d="M6,6 H{tab:.1f} V14 L{tab - 8:.1f},22 H6" fill="#ffffff" stroke="{FRAME}"/>'
+            f'<text x="10" y="17.5" font-weight="bold">{escape(title, quote=False)}</text>'
         )
+    head.append(f'<g transform="translate({dx:.1f},{dy:.1f})">')
+    canvas.parts.append("</g>")
+    if canvas.defs:
+        head.insert(0, "<defs>" + "".join(canvas.defs.values()) + "</defs>")
     faces = "".join(_font_face(style) for style in sorted(canvas.styles))
     label = escape(diagram.name, quote=True)
     return (

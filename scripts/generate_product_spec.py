@@ -9,7 +9,7 @@ import os
 import re
 import sys
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -470,7 +470,9 @@ def _build_scope_catalogues(
             print(f"[paths] scope_pygeoapi_gpkg={assets['pygeoapi_gpkg_path']}")
 
         scope_includes: list[IncludeResource] = []
-        ea_files = _write_ea_diagrams(ea_diagrams, scope_dir, scope_slug)
+        ea_files = _write_ea_diagrams(
+            ea_diagrams, scope_dir, scope_slug, fetch_image=_objektkatalog_fetcher() if ea_diagrams else None
+        )
         if ea_files:
             diagrams_markdown = _build_ea_diagrams_markdown(ea_files, scope_name)
         else:
@@ -763,33 +765,83 @@ def _load_ea_diagrams(source: str, **kwargs: Any) -> list[EaDiagram]:
         return []
 
 
-def _write_ea_diagrams(
-    diagrams: Sequence[EaDiagram], scope_dir: Path, scope_slug: str
-) -> list[tuple[EaDiagram, str]]:
-    """Write one SVG per EA diagram; returns (diagram, file name) in model order.
+OBJEKTKATALOG_DIAGRAM_URL = "https://objektkatalog.geonorge.no/diagramimages/{guid}.png"
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
-    SVGs from an earlier run are removed first, so a renamed or deleted EA diagram does
-    not linger in the repository.
+DiagramImageFetcher = Callable[[EaDiagram], "bytes | None"]
+
+
+def _objektkatalog_fetcher(timeout: float = 20.0) -> DiagramImageFetcher:
+    """Fetch EA's own PNG of a diagram from objektkatalog.geonorge.no, if it has one.
+
+    Objektkatalogen only has images for some diagrams; a missing one (404) is normal.
+    If the site cannot be reached at all, later diagrams are not tried.
+    """
+    state = {"reachable": True}
+
+    def fetch(diagram: EaDiagram) -> bytes | None:
+        if not state["reachable"] or not diagram.guid:
+            return None
+        try:
+            import requests
+
+            response = requests.get(OBJEKTKATALOG_DIAGRAM_URL.format(guid=diagram.guid), timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 - fall back to our own rendering
+            state["reachable"] = False
+            print(f"::warning::Objektkatalogen svarer ikke ({exc}); tegner EA-diagrammene selv.")
+            return None
+        if response.status_code != 200 or not response.content.startswith(_PNG_SIGNATURE):
+            return None
+        return response.content
+
+    return fetch
+
+
+def _write_ea_diagrams(
+    diagrams: Sequence[EaDiagram],
+    scope_dir: Path,
+    scope_slug: str,
+    fetch_image: DiagramImageFetcher | None = None,
+) -> list[tuple[EaDiagram, str]]:
+    """Write one image per EA diagram; returns (diagram, file name) in model order.
+
+    EA's own PNG from objektkatalogen is used when it exists (``fetch_image``); other
+    diagrams are drawn as SVG from the layout in the XMI file. Images from an earlier
+    run are removed first, so a renamed or deleted EA diagram does not linger.
     """
     prefix = f"{scope_slug}{_EA_DIAGRAM_INFIX}"
     if scope_dir.is_dir():
-        for stale in scope_dir.glob(f"{prefix}*.svg"):
-            stale.unlink()
+        for suffix in ("svg", "png"):
+            for stale in scope_dir.glob(f"{prefix}*.{suffix}"):
+                stale.unlink()
     written: list[tuple[EaDiagram, str]] = []
     used: set[str] = set()
+    from_catalogue = 0
     for diagram in diagrams:
+        png = fetch_image(diagram) if fetch_image is not None else None
+        suffix = "png" if png else "svg"
         base = f"{prefix}{_slugify_package_name(diagram.name)}"
-        name, n = f"{base}.svg", 2
+        name, n = f"{base}.{suffix}", 2
         while name in used:
-            name, n = f"{base}_{n}.svg", n + 1
-        try:
-            svg = render_diagram_svg(diagram)
-        except Exception as exc:  # noqa: BLE001 - one odd diagram must not stop generation
-            print(f"::warning::Kunne ikke tegne EA-diagrammet «{diagram.name}»: {exc}")
-            continue
+            name, n = f"{base}_{n}.{suffix}", n + 1
+        if png:
+            scope_dir.mkdir(parents=True, exist_ok=True)
+            (scope_dir / name).write_bytes(png)
+            from_catalogue += 1
+        else:
+            try:
+                svg = render_diagram_svg(diagram)
+            except Exception as exc:  # noqa: BLE001 - one odd diagram must not stop generation
+                print(f"::warning::Kunne ikke tegne EA-diagrammet «{diagram.name}»: {exc}")
+                continue
+            _write_text_file(scope_dir / name, svg)
         used.add(name)
-        _write_text_file(scope_dir / name, svg)
         written.append((diagram, name))
+    if written:
+        print(
+            f"[ea-diagrams] {scope_slug}: {from_catalogue} fra objektkatalogen, "
+            f"{len(written) - from_catalogue} tegnet fra XMI"
+        )
     return written
 
 

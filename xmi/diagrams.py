@@ -141,6 +141,8 @@ class DiagramEdge:
     target_end: AssociationEnd = field(default_factory=AssociationEnd)
     # Labels the modeller hid: LLT/LLB (source role/multiplicity), LRT/LRB (target), LMT (name).
     hidden_labels: frozenset[str] = frozenset()
+    # Labels the modeller dragged: label → (dx, dy) from EA's default spot, y down.
+    label_offsets: dict[str, tuple[float, float]] = field(default_factory=dict)
 
 
 @dataclass
@@ -284,6 +286,21 @@ def _attribute_visible(
     return not (diagram_flag and diagram_style.get(diagram_flag) == "0")
 
 
+# Element default appearance (tag "style") → the diagram object style key it backs up.
+_ELEMENT_DEFAULTS = {"BackColor": "BCol", "BorderColor": "LCol", "BorderWidth": "LWth", "FontColor": "BFol"}
+
+
+def _apply_element_defaults(style: dict[str, str], element_style: str) -> None:
+    """EA uses the diagram's own colours first, then the element's default appearance."""
+    defaults = _kv(element_style)
+    for source, target in _ELEMENT_DEFAULTS.items():
+        if style.get(target, "-1") == "-1" and defaults.get(source, "-1") != "-1":
+            style[target] = defaults[source]
+
+
+_LABELS = ("LLB", "LLT", "LMT", "LMB", "LRT", "LRB")
+
+
 def _own_tags(element: ET.Element) -> dict[str, str]:
     return {
         tag.get("tag", ""): tag.get("value") or ""
@@ -355,6 +372,14 @@ class _Xmi1Reader:
         if ident.startswith("EAID_"):
             return self.stub_names.get("EAPK_" + ident[5:], "")
         return ""
+
+    def stereotype_of(self, uml: ET.Element, tags: Mapping[str, str]) -> str:
+        """Stereotype name; packages refer to it by ``xmi.idref`` instead of naming it."""
+        value = _extract_stereotype(uml) or ""
+        referenced = self.by_id.get(value) if value else None
+        if referenced is not None:
+            value = (referenced.get("name") or "").strip()
+        return value or tags.get("stereotype", "")
 
     # -- diagrams --------------------------------------------------------
 
@@ -434,6 +459,13 @@ class _Xmi1Reader:
             style=style,
         )
         uml = self.by_id.get(subject)
+        if uml is not None:
+            _apply_element_defaults(node.style, _own_tags(uml).get("style", ""))
+        if uml is None and subject.startswith("EAID_"):
+            # A package in this file is drawn as EAID_<guid> but defined as EAPK_<guid>.
+            package = self.by_id.get("EAPK_" + subject[5:])
+            if package is not None and package.tag == f"{_U}Package":
+                uml = package
         if uml is None or uml.tag == "EAStub":
             name = self.name_of(subject)
             stub_type = self.stub_types.get(subject) or self.stub_types.get(
@@ -459,16 +491,22 @@ class _Xmi1Reader:
         if tag == "Package":
             node.kind = "package"
             node.name = (uml.get("name") or "").strip()
+            node.stereotype = self.stereotype_of(uml, tags)
             return node
         if tag != "Class":
             return None
 
         node.kind = "class"
         node.name = (uml.get("name") or "").strip()
-        node.stereotype = _extract_stereotype(uml) or tags.get("stereotype", "")
+        node.stereotype = self.stereotype_of(uml, tags)
         node.abstract = (uml.get("isAbstract") or "").lower() == "true"
         namespace = uml.get("namespace") or ""
-        if namespace and context.package and namespace != context.package:
+        # «Highlight References to Elements in Other Packages» (EAStyle HighlightForeign)
+        # is what makes EA write "Pakke::Klasse".
+        if (
+            context.style.get("HighlightForeign") == "1"
+            and namespace and context.package and namespace != context.package
+        ):
             pkg = self.package_names.get(namespace) or self.name_of(namespace)
             node.qualifier = f"{pkg}::" if pkg else ""
         if not context.hide_parents:
@@ -557,11 +595,15 @@ class _Xmi1Reader:
             tree=style.get("TREE", ""),
             name=(uml.get("name") or "").strip() if kind == "association" else "",
         )
-        edge.hidden_labels = frozenset(
-            label
-            for label in ("LLB", "LLT", "LMT", "LMB", "LRT", "LRB")
-            if _kv(geometry.get(label), ":").get("HDN") == "1"
-        )
+        # Each label is stored as LRT=CX=54:CY=14:OX=12:OY=-17:HDN=0:… (LL = source end,
+        # LR = target end, LM = middle; T = role/name, B = multiplicity).
+        labels = {name: _kv(geometry.get(name), ":") for name in _LABELS}
+        edge.hidden_labels = frozenset(name for name, v in labels.items() if v.get("HDN") == "1")
+        edge.label_offsets = {
+            name: (_num(v.get("OX")), _num(v.get("OY")))
+            for name, v in labels.items()
+            if _num(v.get("OX")) or _num(v.get("OY"))
+        }
         if kind == "association":
             ends = uml.findall(f"{_U}Association.connection/{_U}AssociationEnd")
             if len(ends) == 2:

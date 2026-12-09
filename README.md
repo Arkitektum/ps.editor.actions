@@ -582,9 +582,16 @@ A scope with `generator: xmi` gets the modeller's own EA diagrams instead of the
 ones. EA stores every diagram in the XMI file with the position of each element and the
 route of each connector; `xmi.diagrams` reads that layout and `xmi.diagram_svg` draws it as
 SVG. The scope's `objektkatalog.md` gets one section per EA diagram (name, EA
-documentation, image), written as `<scope>_diagram_<diagram name>.svg`, and the front page
-shows the «Hoveddiagram» (or overview) of the outermost package. SVGs from an earlier run
-are removed first, so a renamed diagram does not linger. When the file has no diagrams —
+documentation, image), written as `<scope>_diagram_<diagram name>.png|svg`, and the front
+page shows the «Hoveddiagram» (or overview) of the outermost package. Images from an
+earlier run are removed first, so a renamed diagram does not linger.
+
+EA's own image is preferred: when objektkatalog.geonorge.no has a PNG of the diagram
+(`https://objektkatalog.geonorge.no/diagramimages/{guid}.png`, `EaDiagram.guid`), that PNG
+is used; otherwise the diagram is drawn as SVG. Objektkatalogen only has images for some
+diagrams, so a missing image is fixed at the source by publishing it from EA. If the site
+cannot be reached, every diagram is drawn. The PNG is the one objektkatalogen has now, so
+a spec pinned to an older XMI version with the same diagram GUIDs gets the newer image. When the file has no diagrams —
 or is an XMI 2.1 export, which is not supported yet — the PlantUML diagrams are used as
 before. `package`/`package_name` on the scope limit the diagrams to that package.
 
@@ -598,23 +605,23 @@ for diagram in load_diagrams_from_xmi("Plan-5.0.xml", package="EAPK_…"):
 ```
 
 What is taken from EA: box positions and sizes, connector anchors and bend points
-(`Path`), EA's tree styles, `Pkg::Name` for classes from another package, supertypes that
+(`Path`, ignored on direct connectors), EA's tree styles, supertypes that
 are not on the diagram (top right), attributes hidden per element (`AttPub=0` …) or per
 diagram (the `SPL` list in `styleex`), «tags» and «constraints» compartments, notes,
-boundaries, package boxes and classes from other files (`EAStub`, name only). Like EA, a
-box grows downwards when its compartments do not fit. Not yet taken from EA: hand-placed
-label positions (roles and multiplicities are placed next to the line end) and custom
-fonts/colours other than the fill colour. Attributes are sorted alphabetically (EA's «Sort
+boundaries, package boxes and classes from other files (`EAStub`, name only), role and
+multiplicity labels where the modeller dragged them (`OX`/`OY` in `LLT`/`LRB` …), and the
+colours set on the diagram (`BCol`/`LCol`/`LWth`/`BFol`) or, failing that, on the element
+(its `style` tag). `Pkg::Name` is only shown when the diagram has «Highlight references to
+elements in other packages» (`HighlightForeign=1`). Like EA, a box grows downwards when its
+compartments do not fit and long constraints wrap. Font size, indents, theme colours,
+gradient and shadow are measured on EA's PNGs (Calibri 10 pt). Not in the XMI file: the
+«(from …)» path under packages and the stereotype of packages from other files. Attributes are sorted alphabetically (EA's «Sort
 Features Alphabetically»; a user setting that is not in the XMI file).
 
 The SVGs embed a subset of [Carlito](https://github.com/googlefonts/carlito) (metric
 compatible with Calibri, which EA uses) as `PsDiagramSans`, so they look the same in every
 browser, including through `<img>`. About 18 KB per font style; a diagram is typically
 75–110 KB. See [xmi/fonts/README.md](xmi/fonts/README.md).
-
-objektkatalog.geonorge.no shows EA's own PNG of every registered diagram at
-`https://objektkatalog.geonorge.no/diagramimages/{guid}.png`; `EaDiagram.guid` gives that
-`{guid}`.
 
 ## License
 
