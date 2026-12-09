@@ -397,13 +397,14 @@ def _build_scope_catalogues(
                 package=_scope_str(scope, "package"),
                 package_name=_scope_str(scope, "package_name"),
             )
-            ea_diagrams = _load_ea_diagrams(
-                source,
-                username=xmi_username or "sosi",
-                password=xmi_password or "sosi",
-                package=_scope_str(scope, "package"),
-                package_name=_scope_str(scope, "package_name"),
-            )
+            if USE_EA_DIAGRAMS:
+                ea_diagrams = _load_ea_diagrams(
+                    source,
+                    username=xmi_username or "sosi",
+                    password=xmi_password or "sosi",
+                    package=_scope_str(scope, "package"),
+                    package_name=_scope_str(scope, "package_name"),
+                )
         elif generator == "postgis":
             # A DDL script (.sql), read rather than executed. Without a source it is
             # taken from the repository, inputs/<slug>/postgis.schema.sql. "schema"
@@ -754,6 +755,11 @@ def _format_source_reference(url: str, generator: str) -> str:
 
 
 _EA_DIAGRAM_INFIX = "_diagram_"
+
+# EA's own diagrams (PNG from objektkatalogen / SVG drawn from the XMI layout) are
+# switched off: every scope uses the generated PlantUML diagrams. Old EA diagram
+# images are still removed by _write_ea_diagrams on the next run.
+USE_EA_DIAGRAMS = False
 
 
 def _load_ea_diagrams(source: str, **kwargs: Any) -> list[EaDiagram]:
