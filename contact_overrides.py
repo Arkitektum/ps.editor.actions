@@ -13,10 +13,12 @@ Overrides file shape (v1)::
       "contact": {
         "individualName": "Ola Nordmann",
         "organizationName": "Kartverket",
-        "electronicMailAddress": "ola.nordmann@kartverket.no",
-        "phone": "+47 32 11 80 00"
+        "electronicMailAddress": "ola.nordmann@kartverket.no"
       }
     }
+
+Phone numbers are deliberately not part of the contact (and are ignored if an
+older overrides file still has one).
 
 When the file is missing or has no non-blank fields, the first contact from the
 Geonorge metadata (``identificationSection.contact[0]``) is used.
@@ -37,7 +39,7 @@ __all__ = [
 
 CONTACT_OVERRIDES_FILENAME = "contact.overrides.json"
 
-_FIELDS = ("individualName", "organizationName", "electronicMailAddress", "phone")
+_FIELDS = ("individualName", "organizationName", "electronicMailAddress")
 
 
 def _clean(value: Any) -> str | None:
@@ -83,7 +85,7 @@ def resolve_specification_contact(
 
 
 def format_contact(contact: Mapping[str, Any]) -> str:
-    """One Markdown line: ``Navn, Organisasjon, [e-post](mailto:e-post), tlf. 123``."""
+    """One Markdown line: ``Navn, Organisasjon, [e-post](mailto:e-post)``."""
     parts = [
         text
         for key in ("individualName", "organizationName")
@@ -92,7 +94,4 @@ def format_contact(contact: Mapping[str, Any]) -> str:
     email = _clean(contact.get("electronicMailAddress"))
     if email:
         parts.append(f"[{email}](mailto:{email})")
-    phone = _clean(contact.get("phone"))
-    if phone:
-        parts.append(f"tlf. {phone}")
     return ", ".join(parts)

@@ -52,6 +52,18 @@ class ContactOverridesTest(unittest.TestCase):
             )
             self.assertEqual(load_contact_override(path), {"individualName": "Ola"})
 
+    def test_phone_is_ignored(self) -> None:
+        # Telefon er ikke en del av kontaktpersonen — eldre filer kan fortsatt ha den.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "contact.overrides.json"
+            path.write_text(
+                json.dumps(
+                    {"version": 1, "contact": {"individualName": "Ola", "phone": "123 45 678"}}
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(load_contact_override(path), {"individualName": "Ola"})
+
     def test_override_wins_over_metadata(self) -> None:
         override = {"individualName": "Ola Nordmann", "electronicMailAddress": "ola@example.no"}
         self.assertEqual(resolve_specification_contact(PSDATA, override), override)
@@ -72,7 +84,7 @@ class ContactOverridesTest(unittest.TestCase):
                     "phone": "123 45 678",
                 }
             ),
-            "Ola Nordmann, Kartverket, [ola@example.no](mailto:ola@example.no), tlf. 123 45 678",
+            "Ola Nordmann, Kartverket, [ola@example.no](mailto:ola@example.no)",
         )
         self.assertEqual(format_contact({}), "")
 
