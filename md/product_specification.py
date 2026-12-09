@@ -337,7 +337,7 @@ def _format_data_quality_report(report: Any) -> str:
 
 
 def _format_additional_references(references: Sequence[Any]) -> str:
-    """Render Produktark/Produktside-referanser som en punktliste med lenker."""
+    """Render Produktark/Produktside/Hjelp-referanser som en punktliste med lenker."""
     lines: list[str] = []
     for ref in references:
         if not isinstance(ref, Mapping):

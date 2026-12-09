@@ -26,6 +26,7 @@ class ProductReferenceTests(unittest.TestCase):
         "NorwegianTitle": "Testprodukt",
         "ProductSheetUrl": "https://example.com/ark.pdf",
         "ProductPageUrl": "https://example.com/side",
+        "HelpUrl": "https://example.com/hjelp",
     }
 
     def test_collect_links_keeps_produktark_and_produktside(self) -> None:
@@ -38,6 +39,7 @@ class ProductReferenceTests(unittest.TestCase):
         self.assertEqual(
             refs,
             [
+                {"title": "Hjelp", "href": "https://example.com/hjelp"},
                 {"title": "Produktark", "href": "https://example.com/ark.pdf"},
                 {"title": "Produktside", "href": "https://example.com/side"},
             ],
@@ -51,6 +53,7 @@ class ProductReferenceTests(unittest.TestCase):
         formatted = build_context(psdata)["additionalReferences"]
         self.assertIn("**Produktark:** [https://example.com/ark.pdf]", formatted)
         self.assertIn("**Produktside:** [https://example.com/side]", formatted)
+        self.assertIn("**Hjelp:** [https://example.com/hjelp]", formatted)
 
 
 class OutputDeliveryTests(unittest.TestCase):

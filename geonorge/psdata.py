@@ -221,7 +221,7 @@ def build_psdata(metadata_id: str, metadata: Mapping[str, Any]) -> dict[str, Any
             "portrayal": _extract_portrayal(metadata),
             "deliverySection": _extract_deliveries(metadata),
             "metadataSection": _build_metadata_section(metadata_id, metadata),
-            # Produktark + Produktside — rendres i siste kapittel (Tilleggsinformasjon).
+            # Hjelp, Produktark og Produktside — rendres i siste kapittel (Tilleggsinformasjon).
             "additionalReferences": _product_reference_links(metadata) or None,
         }
     )
@@ -1186,10 +1186,13 @@ def _extract_distribution_format(value: Any) -> str | None:
 
 
 def _product_reference_links(metadata: Mapping[str, Any]) -> list[dict[str, str]]:
-    """Produktark + Produktside som {title, href}-referanser til siste kapittel
-    (Tilleggsinformasjon). Rene Geonorge-referanser, ikke leveranser."""
+    """Hjelp (HelpUrl), Produktark og Produktside som {title, href}-referanser til
+    siste kapittel (Tilleggsinformasjon). Rene Geonorge-referanser, ikke leveranser."""
     refs: list[dict[str, str]] = []
     for title, key in (
+        # Hjelp først: den hører ofte sammen med SupplementalDescription, som står
+        # rett over lista.
+        ("Hjelp", "HelpUrl"),
         ("Produktark", "ProductSheetUrl"),
         ("Produktside", "ProductPageUrl"),
     ):
