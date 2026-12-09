@@ -22,6 +22,7 @@ from contact_overrides import (  # noqa: E402
     load_contact_override,
     resolve_specification_contact,
 )
+from date_overrides import DATE_OVERRIDES_FILENAME, load_date_overrides  # noqa: E402
 from md.product_specification import IncludeResource, render_template  # noqa: E402
 
 
@@ -332,6 +333,12 @@ def assemble_product_specification(
     # Kontaktperson for spesifikasjonen: manuell overstyring fra web-editoren, ellers
     # første kontakt fra Geonorge-metadata.
     _write_specification_contact(psdata_path)
+
+    # Opprettet/endret dato: manuell overstyring fra web-editoren («Om spesifikasjonen»)
+    # vinner over de automatiske datoene fra git-historikken.
+    date_overrides = load_date_overrides(psdata_path.parent / DATE_OVERRIDES_FILENAME)
+    created = date_overrides.get("created") or created
+    updated = date_overrides.get("updated") or updated
 
     psdata = json.loads(psdata_path.read_text(encoding="utf-8"))
 
