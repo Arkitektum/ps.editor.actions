@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+from datetime import date
 import textwrap
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ __all__ = [
 
 
 _PLACEHOLDER_RE = re.compile(r"{{\s*([^}]+?)\s*}}")
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _URL_RE = re.compile(r"(https?://[^\s<>()]+)", re.IGNORECASE)
 _TRAILING_PUNCTUATION = ".,:;!?)]"
 
@@ -320,8 +322,7 @@ def _format_data_quality_report(report: Any) -> str:
         for key, value in entry.items():
             if key == "nameOfMeasure":
                 continue
-            rendered = value if isinstance(value, str) else _stringify(value)
-            rendered = str(rendered).strip()
+            rendered = _stringify(value).strip()
             if not rendered:
                 continue
             details.append(f"- **{_translate_label(key)}**: {rendered}")
@@ -372,14 +373,28 @@ def render_product_specification(
         for resource in resources:
             render_context[resource.placeholder] = resource.content
 
+    # Front matter er data (leses av build_github_pages) — der beholdes verdiene
+    # rå, så f.eks. ``updated`` forblir en ISO-dato.
+    front_matter_end = _front_matter_end(template_text)
+
     def substitute(match: re.Match[str]) -> str:
         expression = match.group(1).strip()
         value = _resolve_expression(render_context, expression)
+        if match.start() < front_matter_end and isinstance(value, str):
+            return value
         return _stringify(value)
 
     rendered = _PLACEHOLDER_RE.sub(substitute, template_text)
     rendered = _propagate_blockquote_prefix(rendered)
     return _linkify_markdown(rendered)
+
+
+def _front_matter_end(template_text: str) -> int:
+    """Posisjonen der YAML-front-matter (``---`` … ``---``) slutter, ellers 0."""
+    if not template_text.startswith("---"):
+        return 0
+    end = template_text.find("\n---", 3)
+    return end + 4 if end != -1 else 0
 
 
 def render_template(
@@ -457,11 +472,27 @@ def _tokenize(expression: str) -> list[int | str]:
     return tokens
 
 
+def _format_date(value: str) -> str:
+    """Vis en ren ISO-dato (``2026-12-09``) på norsk form (``09.12.2026``).
+
+    Bare verdier som i sin helhet er en gyldig dato formateres; tekst som bare
+    inneholder en dato (URL-er, setninger) returneres uendret. Data (psdata,
+    front matter) beholder ISO-formen — dette gjelder kun det som vises.
+    """
+    text = value.strip()
+    if not _ISO_DATE_RE.fullmatch(text):
+        return value
+    try:
+        return date.fromisoformat(text).strftime("%d.%m.%Y")
+    except ValueError:
+        return value
+
+
 def _stringify(value: Any, *, level: int = 0, suppress_bullet: bool = False) -> str:
     if value is None:
         return ""
     if isinstance(value, str):
-        return value
+        return _format_date(value)
     if isinstance(value, (int, float)):
         return str(value)
     if isinstance(value, bool):
