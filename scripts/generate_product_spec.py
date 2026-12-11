@@ -344,6 +344,56 @@ def _scope_source(scope: Mapping[str, Any]) -> str:
     return ""
 
 
+def _scope_slug(scope: Mapping[str, Any], index: int) -> str:
+    """The directory name of a scope under the spec directory (same rule as the workflow)."""
+    name = scope.get("name")
+    scope_name = name.strip() if isinstance(name, str) and name.strip() else f"Scope {index}"
+    return _normalize_slug(scope_name) or f"scope_{index}"
+
+
+_SCOPE_OVERRIDES_SUFFIX = "_feature_catalogue.overrides.json"
+
+
+def _is_scope_dir(path: Path) -> bool:
+    """A directory written by an earlier run for one scope (datakilde)."""
+    name = path.name
+    return any(
+        (path / candidate).is_file()
+        for candidate in (
+            "objektkatalog.md",
+            f"{name}_feature_catalogue.json",
+            f"{name}{_SCOPE_OVERRIDES_SUFFIX}",
+        )
+    )
+
+
+def _remove_stale_scope_dirs(spec_dir: Path, current_slugs: set[str]) -> list[Path]:
+    """Remove generated files for scopes that are no longer in the config.
+
+    A scope's files live in ``<spec_dir>/<scope-slug>/``. When a scope is renamed or
+    removed, the old directory would otherwise linger, and its GeoPackage, schemas and
+    object catalogue would still be listed under Leveranse. The user's own description
+    overrides (``*_feature_catalogue.overrides.json``) are kept so no edits are lost.
+    Returns the removed scope directories.
+    """
+    if not spec_dir.is_dir():
+        return []
+    removed: list[Path] = []
+    for child in sorted(spec_dir.iterdir()):
+        if not child.is_dir() or child.name in current_slugs or not _is_scope_dir(child):
+            continue
+        for path in sorted(child.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            if path.is_dir():
+                if not any(path.iterdir()):
+                    path.rmdir()
+            elif not path.name.endswith(_SCOPE_OVERRIDES_SUFFIX):
+                path.unlink()
+        if not any(child.iterdir()):
+            child.rmdir()
+        removed.append(child)
+    return removed
+
+
 def _build_scope_catalogues(
     *,
     context: Mapping[str, Any],
@@ -366,6 +416,10 @@ def _build_scope_catalogues(
     psdata: Any = None,
     product_slug: str | None = None,
 ) -> str:
+    for stale in _remove_stale_scope_dirs(
+        spec_dir, {_scope_slug(scope, index) for index, scope in enumerate(scopes, start=1)}
+    ):
+        print(f"[paths] removed_stale_scope={stale}")
     if not scopes:
         return ""
 
@@ -431,7 +485,7 @@ def _build_scope_catalogues(
             )
 
         feature_types = _filter_feature_types(feature_types, feature_type_filter)
-        scope_slug = _normalize_slug(scope_name) or f"scope_{index}"
+        scope_slug = _scope_slug(scope, index)
         scope_dir = spec_dir / scope_slug
         # Brukerredigeringer (f.eks. manglende beskrivelser) ligger i en egen,
         # committet overlay-fil og flettes oppå den friskt hentede katalogen — før
