@@ -251,6 +251,70 @@ class ScopeRenderingTests(unittest.TestCase):
         self.assertEqual(captured["feature_types"], model)
         load_ovr.assert_not_called()
 
+    def test_scope_outputs_parses_list_string_and_absence(self) -> None:
+        self.assertIsNone(product_spec._scope_outputs({}))
+        self.assertIsNone(product_spec._scope_outputs({"outputs": None}))
+        self.assertEqual(product_spec._scope_outputs({"outputs": ""}), set())
+        self.assertEqual(
+            product_spec._scope_outputs({"outputs": "geopackage, PostGIS"}),
+            {"geopackage", "postgis"},
+        )
+        self.assertEqual(product_spec._scope_outputs({"outputs": ["odcs"]}), {"odcs"})
+
+    def test_each_scope_gets_its_own_deliverables(self) -> None:
+        """A scope with "outputs" overrides the product-wide flags; one without
+        inherits them, and an empty choice writes no deliverables."""
+        scopes = [
+            {"name": "Modell", "url": "https://example.invalid/a.xml", "generator": "xmi"},
+            {
+                "name": "Tjeneste",
+                "url": "https://example.invalid/ogc",
+                "generator": "ogc_feature_api",
+                "outputs": "postgis,pygeoapi",
+            },
+            {
+                "name": "Ingen",
+                "url": "https://example.invalid/ogc2",
+                "generator": "ogc_feature_api",
+                "outputs": "",
+            },
+        ]
+        calls: dict[str, dict] = {}
+
+        def fake_assets(_feature_types: object, **kwargs: object) -> dict:
+            calls[str(kwargs["slug"])] = kwargs
+            return {"markdown_content": "", "uml_content": ""}
+
+        context = build_context({"identification": {"title": "Test"}}, updated="2025-12-03")
+        with patch.object(product_spec, "load_feature_types", return_value=[]), patch.object(
+            product_spec, "load_feature_types_from_xmi", return_value=[]
+        ), patch.object(product_spec, "_load_ea_diagrams", return_value=[]), patch.object(
+            product_spec, "_build_feature_catalogue_assets", side_effect=fake_assets
+        ), patch.object(product_spec, "_write_text_file"), patch.object(
+            product_spec, "load_overrides", return_value=None
+        ):
+            product_spec._build_scope_catalogues(
+                context=context,
+                scopes=scopes,
+                spec_dir=Path("output"),
+                product_title="Test",
+                feature_type_filter=None,
+                xmi_username=None,
+                xmi_password=None,
+                write_gpkg=True,
+                write_odcs=True,
+            )
+
+        flags = ("write_gpkg", "write_odcs_output", "write_postgis",
+                 "write_pygeoapi_postgis", "write_pygeoapi_gpkg")
+        self.assertEqual(
+            [calls["modell"][f] for f in flags], [True, True, False, False, False]
+        )
+        self.assertEqual(
+            [calls["tjeneste"][f] for f in flags], [False, False, True, True, True]
+        )
+        self.assertEqual([calls["ingen"][f] for f in flags], [False] * 5)
+
     def test_postgis_source_label(self) -> None:
         self.assertEqual(
             product_spec._format_source_reference("https://example.invalid/adm.xml", "postgis"),

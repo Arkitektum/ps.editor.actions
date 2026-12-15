@@ -335,6 +335,24 @@ def _scope_str(scope: Mapping[str, Any], key: str) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+def _scope_outputs(scope: Mapping[str, Any]) -> set[str] | None:
+    """The deliverables chosen for one scope ("outputs"), or None when the scope has
+    no choice of its own and the product-wide flags apply.
+
+    A list or a comma-separated string (as written by the workflow's line parser);
+    an empty value means no deliverables for this scope.
+    """
+    if "outputs" not in scope:
+        return None
+    value = scope.get("outputs")
+    if value is None:
+        return None
+    items = value.split(",") if isinstance(value, str) else value
+    if not isinstance(items, (list, tuple)):
+        return None
+    return {str(item).strip().lower() for item in items if str(item).strip()}
+
+
 def _scope_source(scope: Mapping[str, Any]) -> str:
     """A scope's data model path or URL: "source", falling back to the older "url"."""
     for key in ("source", "url"):
@@ -499,18 +517,25 @@ def _build_scope_catalogues(
             if overrides:
                 feature_types = apply_overrides(feature_types, overrides)
         scope_title = f"{product_title} - {scope_name}".strip(" -")
+        # Each scope may choose its own deliverables (e.g. no GeoPackage for a
+        # source that already is an OGC API); otherwise the product-wide flags apply.
+        chosen = _scope_outputs(scope)
         assets = _build_feature_catalogue_assets(
             feature_types,
             slug=scope_slug,
             spec_dir=scope_dir,
             product_title=scope_title,
             create_png=True,
-            write_gpkg=write_gpkg,
-            write_odcs_output=write_odcs,
-            write_postgis=write_postgis,
+            write_gpkg=write_gpkg if chosen is None else "geopackage" in chosen,
+            write_odcs_output=write_odcs if chosen is None else "odcs" in chosen,
+            write_postgis=write_postgis if chosen is None else "postgis" in chosen,
             postgis_schema=postgis_schema,
-            write_pygeoapi_postgis=write_pygeoapi_postgis,
-            write_pygeoapi_gpkg=write_pygeoapi_gpkg,
+            write_pygeoapi_postgis=(
+                write_pygeoapi_postgis if chosen is None else "pygeoapi" in chosen
+            ),
+            write_pygeoapi_gpkg=(
+                write_pygeoapi_gpkg if chosen is None else "pygeoapi" in chosen
+            ),
             psdata=psdata,
         )
         if assets.get("geopackage_path"):
