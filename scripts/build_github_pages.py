@@ -10,10 +10,11 @@ import shlex
 import shutil
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from string import Template
 from typing import Iterable
+from urllib.parse import quote
 
 import markdown
 import yaml
@@ -509,6 +510,45 @@ class PageMetadata:
     logo: str | None
 
 
+_LOCAL_LINK = re.compile(r'(\s(?:src|href)=")([^"]*)"', re.IGNORECASE)
+_EXTERNAL_PREFIXES = ("#", "//", "http:", "https:", "data:", "mailto:", "tel:", "javascript:")
+
+
+def _build_version() -> str:
+    """Version token for this build, used to bypass browser caches.
+
+    GitHub Pages sends ``Cache-Control: max-age=600`` and that cannot be changed,
+    so after a new publish the browser shows the previous pages and images for up
+    to ten minutes. Each build therefore links its own files with ``?v={token}``.
+    """
+
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    if run_id:
+        attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+        return f"{run_id}-{attempt}"
+    return datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+
+
+def _versioned_url(url: str, version: str) -> str:
+    """Add ``v={version}`` to a local (relative) URL; leave other URLs unchanged."""
+
+    if not url or url.lower().startswith(_EXTERNAL_PREFIXES):
+        return url
+    base, sep, fragment = url.partition("#")
+    joiner = "&amp;" if "?" in base else "?"
+    return f"{base}{joiner}v={quote(version, safe='')}{sep}{fragment}"
+
+
+def _version_local_links(page_html: str, version: str | None) -> str:
+    """Add the build version to every local ``src``/``href`` in a rendered page."""
+
+    if not version:
+        return page_html
+    return _LOCAL_LINK.sub(
+        lambda m: f'{m.group(1)}{_versioned_url(m.group(2), version)}"', page_html
+    )
+
+
 def _parse_front_matter(text: str) -> tuple[PageMetadata, str]:
     """Split Markdown text into metadata and body parts."""
 
@@ -744,6 +784,7 @@ def _render_page(
     output_dir: Path,
     source_root: Path,
     download_link: str,
+    version: str | None = None,
 ) -> tuple[PageMetadata, DownloadEntry]:
     text = markdown_path.read_text(encoding="utf-8")
     metadata, body = _parse_front_matter(text)
@@ -808,6 +849,7 @@ def _render_page(
         download_block="",
     )
 
+    page_html = _version_local_links(page_html, version)
     (output_dir / "index.html").write_text(page_html, encoding="utf-8")
 
     assets = _extract_assets(body)
@@ -866,6 +908,7 @@ def _render_markdown_file(
     source_root: Path,
     download_link: str,
     arcname: str,
+    version: str | None = None,
 ) -> DownloadEntry:
     text = markdown_path.read_text(encoding="utf-8")
     metadata, body = _parse_front_matter(text)
@@ -926,6 +969,7 @@ def _render_markdown_file(
         download_block="",
     )
 
+    page_html = _version_local_links(page_html, version)
     output_path.write_text(page_html, encoding="utf-8")
 
     assets = _extract_assets(body)
@@ -939,7 +983,11 @@ def _render_markdown_file(
     )
 
 
-def _render_index(pages: list[dict[str, str | None]] | None, output_dir: Path) -> None:
+def _render_index(
+    pages: list[dict[str, str | None]] | None,
+    output_dir: Path,
+    version: str | None = None,
+) -> None:
     cards: list[str] = []
     if pages:
         def sort_key(item: dict[str, str | None]) -> str:
@@ -976,11 +1024,19 @@ def _render_index(pages: list[dict[str, str | None]] | None, output_dir: Path) -
 
     listing = _INDEX_TEMPLATE.substitute(items=items_html)
     output_dir.mkdir(parents=True, exist_ok=True)
+    listing = _version_local_links(listing, version)
     (output_dir / "index.html").write_text(listing, encoding="utf-8")
 
 
-def build_site(source_dir: Path, output_dir: Path) -> None:
-    """Render all ``index.md`` files below ``source_dir`` to a static site."""
+def build_site(source_dir: Path, output_dir: Path, version: str | None = None) -> None:
+    """Render all ``index.md`` files below ``source_dir`` to a static site.
+
+    Local links and images get ``?v={version}`` (see ``_build_version``), so a new
+    publish is shown at once instead of after GitHub Pages' cache time.
+    """
+
+    if version is None:
+        version = _build_version()
 
     if not source_dir.exists():
         raise FileNotFoundError(f"Fant ikke katalogen for produktspesifikasjoner: {source_dir}")
@@ -1010,7 +1066,7 @@ def build_site(source_dir: Path, output_dir: Path) -> None:
         spec_zip_links[spec_dir] = download_filename
 
         metadata, entry = _render_page(
-            markdown_path, destination_dir, source_dir, download_filename
+            markdown_path, destination_dir, source_dir, download_filename, version
         )
         spec_entries.setdefault(spec_dir, []).append(entry)
         href = "/".join(rel_dir.parts) + "/" if rel_dir.parts else "./"
@@ -1036,7 +1092,7 @@ def build_site(source_dir: Path, output_dir: Path) -> None:
         spec_dir = _find_parent_spec_dir(markdown_path.parent, source_dir)
         if spec_dir is None or spec_dir not in spec_zip_links:
             _render_markdown_file(
-                markdown_path, output_path, source_dir, "", "objektkatalog.html"
+                markdown_path, output_path, source_dir, "", "objektkatalog.html", version
             )
             rendered_katalogs.append(output_path)
             continue
@@ -1048,7 +1104,7 @@ def build_site(source_dir: Path, output_dir: Path) -> None:
         arcname = (rel_to_spec / "objektkatalog.html").as_posix()
 
         entry = _render_markdown_file(
-            markdown_path, output_path, source_dir, relative_zip, arcname
+            markdown_path, output_path, source_dir, relative_zip, arcname, version
         )
         spec_entries[spec_dir].append(entry)
         rendered_katalogs.append(output_path)
@@ -1063,7 +1119,7 @@ def build_site(source_dir: Path, output_dir: Path) -> None:
         zip_filename = spec_zip_links[spec_dir]
         _write_download_zip(destination_dir / zip_filename, entries)
 
-    _render_index(pages, output_dir)
+    _render_index(pages, output_dir, version)
 
 
 def _find_parent_spec_dir(start: Path, source_dir: Path) -> Path | None:
