@@ -231,6 +231,33 @@ class GenerateIntegrationTests(unittest.TestCase):
             self.assertEqual((scope_dir / "plan_diagram_Annet_diagram.png").read_bytes(), png)
             self.assertFalse((scope_dir / "plan_diagram_gammelt.png").exists())
 
+    def test_without_xmi_rendering_only_objektkatalog_images_are_used(self) -> None:
+        diagrams = load_diagrams_from_xmi(FIXTURE)
+        png = b"\x89PNG\r\n\x1a\n" + b"ea"
+        with TemporaryDirectory() as tmp:
+            scope_dir = Path(tmp)
+            (scope_dir / "plan_diagram_gammelt.svg").write_text("<svg/>", encoding="utf-8")
+            files = product_spec._write_ea_diagrams(
+                diagrams, scope_dir, "plan",
+                fetch_image=lambda d: png if d.name == "Annet diagram" else None,
+                render_missing=False,
+            )
+            self.assertEqual([name for _, name in files], ["plan_diagram_Annet_diagram.png"])
+            self.assertEqual(sorted(p.name for p in scope_dir.iterdir()), ["plan_diagram_Annet_diagram.png"])
+            # No image at all → nothing written, the scope keeps PlantUML.
+            none = product_spec._write_ea_diagrams(
+                diagrams, scope_dir, "plan", fetch_image=lambda d: None, render_missing=False
+            )
+            self.assertEqual(none, [])
+            self.assertEqual(list(scope_dir.iterdir()), [])
+
+    def test_scope_bool(self) -> None:
+        for value, expected in [("true", True), (" 'true' ", True), (True, True), ("false", False),
+                                ("", False), (None, False), (False, False)]:
+            with self.subTest(value=value):
+                self.assertIs(product_spec._scope_bool({"ea_diagrams": value}, "ea_diagrams"), expected)
+        self.assertFalse(product_spec._scope_bool({}, "ea_diagrams"))
+
     def test_objektkatalog_fetcher(self) -> None:
         diagram = load_diagrams_from_xmi(FIXTURE)[0]
         png = b"\x89PNG\r\n\x1a\n" + b"ea"

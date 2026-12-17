@@ -97,6 +97,29 @@ class ScopeRenderingTests(unittest.TestCase):
         self.assertIn("XMI_TABLE", written[xmi_path])
         self.assertIn("OGC_TABLE", written[ogc_path])
 
+    def test_ea_diagrams_are_only_read_when_the_xmi_scope_asks_for_them(self) -> None:
+        context = build_context({"identification": {"title": "Test"}}, updated="2025-12-03")
+        assets = {"markdown_content": "", "uml_content": ""}
+        for flag, expected_calls in [(None, 0), ("false", 0), ("true", 1)]:
+            scope = {"name": "plan", "url": "https://example.invalid/plan.xml", "generator": "xmi"}
+            if flag is not None:
+                scope["ea_diagrams"] = flag
+            with self.subTest(flag=flag), patch.object(
+                product_spec, "load_feature_types_from_xmi", return_value=[]
+            ), patch.object(product_spec, "_load_ea_diagrams", return_value=[]) as load, patch.object(
+                product_spec, "_build_feature_catalogue_assets", return_value=assets
+            ), patch.object(product_spec, "_write_text_file"):
+                product_spec._build_scope_catalogues(
+                    context=context,
+                    scopes=[scope],
+                    spec_dir=Path("output"),
+                    product_title="Test",
+                    feature_type_filter=None,
+                    xmi_username="sosi",
+                    xmi_password="sosi",
+                )
+                self.assertEqual(load.call_count, expected_calls)
+
     def test_postgis_scope_reads_the_script_with_its_schema(self) -> None:
         scopes = [
             {

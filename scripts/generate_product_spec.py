@@ -335,6 +335,14 @@ def _scope_str(scope: Mapping[str, Any], key: str) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+def _scope_bool(scope: Mapping[str, Any], key: str) -> bool:
+    """An optional yes/no field of a scope; the workflow's line parser gives strings."""
+    value = scope.get(key)
+    if isinstance(value, str):
+        return value.strip().strip("'\"").lower() in ("true", "yes", "ja", "1")
+    return value is True
+
+
 def _scope_outputs(scope: Mapping[str, Any]) -> set[str] | None:
     """The deliverables chosen for one scope ("outputs"), or None when the scope has
     no choice of its own and the product-wide flags apply.
@@ -547,9 +555,10 @@ def _build_scope_catalogues(
         scope_slug = _scope_slug(scope, index)
         scope_dir = spec_dir / scope_slug
 
-        # EA's own diagrams (XMI only); empty → the generated PlantUML diagrams are used.
+        # EA's own diagrams (XMI only, opt-in with "ea_diagrams"); empty → the
+        # generated PlantUML diagrams are used.
         ea_diagrams: list[EaDiagram] = []
-        if generator == "xmi" and USE_EA_DIAGRAMS:
+        if generator == "xmi" and _scope_bool(scope, "ea_diagrams"):
             ea_diagrams = _load_ea_diagrams(
                 source,
                 username=xmi_username or "sosi",
@@ -592,7 +601,11 @@ def _build_scope_catalogues(
 
         scope_includes: list[IncludeResource] = []
         ea_files = _write_ea_diagrams(
-            ea_diagrams, scope_dir, scope_slug, fetch_image=_objektkatalog_fetcher() if ea_diagrams else None
+            ea_diagrams,
+            scope_dir,
+            scope_slug,
+            fetch_image=_objektkatalog_fetcher() if ea_diagrams else None,
+            render_missing=RENDER_EA_DIAGRAMS_FROM_XMI,
         )
         if ea_files:
             diagrams_markdown = _build_ea_diagrams_markdown(ea_files, scope_name)
@@ -876,10 +889,12 @@ def _format_source_reference(url: str, generator: str) -> str:
 
 _EA_DIAGRAM_INFIX = "_diagram_"
 
-# EA's own diagrams (PNG from objektkatalogen / SVG drawn from the XMI layout) are
-# switched off: every scope uses the generated PlantUML diagrams. Old EA diagram
-# images are still removed by _write_ea_diagrams on the next run.
-USE_EA_DIAGRAMS = False
+# EA's own diagrams are opt-in per XMI scope ("ea_diagrams: true"): the PNGs that
+# objektkatalogen has are used instead of the generated PlantUML diagrams. Drawing
+# the remaining diagrams as SVG from the XMI layout (xmi/diagram_svg.py) is not good
+# enough yet and stays off; with no PNG at all the scope keeps PlantUML. Old EA
+# diagram images are always removed by _write_ea_diagrams on the next run.
+RENDER_EA_DIAGRAMS_FROM_XMI = False
 
 
 def _load_ea_diagrams(source: str, **kwargs: Any) -> list[EaDiagram]:
@@ -928,12 +943,14 @@ def _write_ea_diagrams(
     scope_dir: Path,
     scope_slug: str,
     fetch_image: DiagramImageFetcher | None = None,
+    render_missing: bool = True,
 ) -> list[tuple[EaDiagram, str]]:
     """Write one image per EA diagram; returns (diagram, file name) in model order.
 
     EA's own PNG from objektkatalogen is used when it exists (``fetch_image``); other
-    diagrams are drawn as SVG from the layout in the XMI file. Images from an earlier
-    run are removed first, so a renamed or deleted EA diagram does not linger.
+    diagrams are drawn as SVG from the layout in the XMI file, or skipped when
+    ``render_missing`` is false. Images from an earlier run are removed first, so a
+    renamed or deleted EA diagram does not linger.
     """
     prefix = f"{scope_slug}{_EA_DIAGRAM_INFIX}"
     if scope_dir.is_dir():
@@ -954,6 +971,8 @@ def _write_ea_diagrams(
             scope_dir.mkdir(parents=True, exist_ok=True)
             (scope_dir / name).write_bytes(png)
             from_catalogue += 1
+        elif not render_missing:
+            continue
         else:
             try:
                 svg = render_diagram_svg(diagram)
@@ -963,11 +982,17 @@ def _write_ea_diagrams(
             _write_text_file(scope_dir / name, svg)
         used.add(name)
         written.append((diagram, name))
-    if written:
+    if diagrams:
         print(
             f"[ea-diagrams] {scope_slug}: {from_catalogue} fra objektkatalogen, "
-            f"{len(written) - from_catalogue} tegnet fra XMI"
+            f"{len(written) - from_catalogue} tegnet fra XMI, "
+            f"{len(diagrams) - len(written)} uten bilde"
         )
+        if not written:
+            print(
+                f"::notice::{scope_slug}: ingen EA-diagrammer i objektkatalogen; "
+                "bruker PlantUML-diagrammene."
+            )
     return written
 
 
