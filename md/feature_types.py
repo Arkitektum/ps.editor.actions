@@ -11,6 +11,7 @@ from typing import Any
 
 __all__ = [
     "render_feature_types_to_markdown",
+    "render_feature_types_by_package",
     "collect_codelists",
     "_gather_feature_types_from_file",
     "_render_markdown_section",
@@ -47,8 +48,80 @@ def render_feature_types_to_markdown(
         raise TypeError("feature_types must be a sequence of mappings")
 
     heading_level = max(1, int(heading_level))
-    heading_prefix = "#" * heading_level
+    by_name = _index_by_name(feature_types)
+    output = _render_feature_type_tables(
+        feature_types,
+        by_name,
+        heading_level=heading_level,
+        include_descriptions=include_descriptions,
+        link_codelists=link_codelists,
+    )
+    if not include_codelists:
+        return output
 
+    codelists_body = _render_codelists_section(feature_types, heading_level=heading_level)
+    if not codelists_body:
+        return output
+
+    title_level = max(1, heading_level - 1)
+    codelists_heading = "#" * title_level + " Kodelister"
+    if output:
+        return f"{output}\n\n{codelists_heading}\n\n{codelists_body}"
+    return f"{codelists_heading}\n\n{codelists_body}"
+
+
+def render_feature_types_by_package(
+    feature_types: Sequence[Mapping[str, Any]],
+    *,
+    heading_level: int = 5,
+    include_descriptions: bool = True,
+    include_codelists: bool = True,
+) -> dict[str, str]:
+    """Tabellene og kodelistene for hver pakke, nøklet på pakkenavn.
+
+    Pakkene kommer i alfabetisk rekkefølge (samme som diagrammene per pakke), med
+    objekttyper uten pakke under nøkkelen ``""`` først. Arvede egenskaper slås opp i
+    hele modellen. En kodeliste har ingen pakke i dataene, så den vises i den første
+    pakken der en objekttype bruker den. Pakker uten innhold er utelatt.
+    """
+    if not isinstance(feature_types, Sequence) or isinstance(feature_types, (str, bytes)):
+        raise TypeError("feature_types must be a sequence of mappings")
+    heading_level = max(1, int(heading_level))
+    by_name = _index_by_name(feature_types)
+
+    groups: dict[str, list[Mapping[str, Any]]] = {}
+    for feature_type in feature_types:
+        package = str(feature_type.get("package", "") or "").strip()
+        groups.setdefault(package, []).append(feature_type)
+
+    shown_codelists: set[str] = set()
+    sections: dict[str, str] = {}
+    for package in sorted(groups):
+        members = groups[package]
+        parts: list[str] = []
+        tables = _render_feature_type_tables(
+            members,
+            by_name,
+            heading_level=heading_level,
+            include_descriptions=include_descriptions,
+            link_codelists=include_codelists,
+        )
+        if tables:
+            parts.append(tables)
+        if include_codelists:
+            codelists = _render_codelists_section(
+                members, heading_level=heading_level, skip=shown_codelists
+            )
+            if codelists:
+                parts.append(codelists)
+        if parts:
+            sections[package] = "\n\n".join(parts)
+    return sections
+
+
+def _index_by_name(
+    feature_types: Sequence[Mapping[str, Any]],
+) -> dict[str, Mapping[str, Any]]:
     by_name: dict[str, Mapping[str, Any]] = {}
     for feature_type in feature_types:
         if not isinstance(feature_type, Mapping):
@@ -56,7 +129,18 @@ def render_feature_types_to_markdown(
         type_name = str(feature_type.get("name", "")).strip()
         if type_name and type_name not in by_name:
             by_name[type_name] = feature_type
+    return by_name
 
+
+def _render_feature_type_tables(
+    feature_types: Sequence[Mapping[str, Any]],
+    by_name: Mapping[str, Mapping[str, Any]],
+    *,
+    heading_level: int,
+    include_descriptions: bool,
+    link_codelists: bool,
+) -> str:
+    heading_prefix = "#" * heading_level
     sections: list[str] = []
     for feature_type in feature_types:
         if _is_external(feature_type):
@@ -133,19 +217,7 @@ def render_feature_types_to_markdown(
 
         sections.append("\n".join(section_lines))
 
-    output = "\n\n".join(sections)
-    if not include_codelists:
-        return output
-
-    codelists_body = _render_codelists_section(feature_types, heading_level=heading_level)
-    if not codelists_body:
-        return output
-
-    title_level = max(1, heading_level - 1)
-    codelists_heading = "#" * title_level + " Kodelister"
-    if output:
-        return f"{output}\n\n{codelists_heading}\n\n{codelists_body}"
-    return f"{codelists_heading}\n\n{codelists_body}"
+    return "\n\n".join(sections)
 
 
 def _attribute_list(value: Any) -> list[Mapping[str, Any]]:
@@ -323,8 +395,14 @@ def _render_codelists_section(
     feature_types: Sequence[Mapping[str, Any]],
     *,
     heading_level: int,
+    skip: set[str] | None = None,
 ) -> str:
+    """Kodelistene ``feature_types`` bruker. Navnene i ``skip`` utelates, og de som
+    rendres legges til der, så en kodeliste bare vises én gang på tvers av kall."""
     codelists = _collect_codelists(feature_types)
+    if skip is not None:
+        codelists = [entry for entry in codelists if entry.get("name") not in skip]
+        skip.update(str(entry.get("name")) for entry in codelists)
     if not codelists:
         return ""
 

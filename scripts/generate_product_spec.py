@@ -21,7 +21,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 
 from geonorge.psdata import build_placeholder_psdata, fetch_psdata  # noqa: E402
-from md.feature_types import render_feature_types_to_markdown  # noqa: E402
+from md.feature_types import (  # noqa: E402
+    render_feature_types_by_package,
+    render_feature_types_to_markdown,
+)
 from md.product_specification import (  # noqa: E402
     IncludeResource,
     build_context,
@@ -607,17 +610,24 @@ def _build_scope_catalogues(
             fetch_image=_objektkatalog_fetcher() if ea_diagrams else None,
             render_missing=RENDER_EA_DIAGRAMS_FROM_XMI,
         )
-        if ea_files:
-            diagrams_markdown = _build_ea_diagrams_markdown(ea_files, scope_name)
-        else:
-            diagrams_markdown = _build_diagrams_markdown(assets, scope_name)
         uml_placeholder = (
             "incl_featuretypes_xmi_uml" if generator == "xmi" else "incl_featuretypes_uml"
         )
         table_placeholder = (
             "incl_featuretypes_xmi_table" if generator == "xmi" else "incl_featuretypes_table"
         )
-        if assets["markdown_content"].strip():
+        # Several packages: diagram, tables and code lists package by package, so
+        # the table placeholder stays empty. One package: all diagrams, then the tables.
+        by_package = _build_package_catalogue_markdown(
+            feature_types, assets, ea_files, scope_name
+        )
+        if by_package:
+            diagrams_markdown = by_package
+        elif ea_files:
+            diagrams_markdown = _build_ea_diagrams_markdown(ea_files, scope_name)
+        else:
+            diagrams_markdown = _build_diagrams_markdown(assets, scope_name)
+        if not by_package and assets["markdown_content"].strip():
             scope_includes.append(
                 IncludeResource(table_placeholder, assets["markdown_content"].strip()),
             )
@@ -1010,6 +1020,79 @@ def _build_ea_diagrams_markdown(files: Sequence[tuple[EaDiagram, str]], scope_na
     return "\n".join(sections).strip()
 
 
+def _build_package_catalogue_markdown(
+    feature_types: Sequence[Mapping[str, Any]],
+    assets: Mapping[str, Any],
+    ea_files: Sequence[tuple[EaDiagram, str]],
+    scope_name: str,
+) -> str:
+    """Diagram, object type tables and code lists package by package.
+
+    Only for models with two or more packages; returns "" otherwise, and the caller
+    keeps the diagrams-then-tables layout. With PlantUML the overview comes first and
+    the combined diagram last. With EA's own diagrams each diagram goes under the
+    package it belongs to; diagrams of other packages (e.g. «Hoveddiagram» in the
+    outer package) come first.
+    """
+    tables = render_feature_types_by_package(feature_types, heading_level=5)
+    named = [package for package in tables if package]
+    package_uml_paths = assets.get("package_uml_paths") or {}
+    packages = sorted(set(named) | {name for name in package_uml_paths if name})
+    if len(packages) < 2:
+        return ""
+
+    sections: list[str] = []
+    ea_by_package: dict[str, list[tuple[EaDiagram, str]]] = {}
+    if ea_files:
+        leading: list[tuple[EaDiagram, str]] = []
+        for diagram, name in ea_files:
+            if diagram.package_name in packages:
+                ea_by_package.setdefault(diagram.package_name, []).append((diagram, name))
+            else:
+                leading.append((diagram, name))
+        if leading:
+            sections.append(_build_ea_diagrams_markdown(leading, scope_name))
+    else:
+        overview_uml_path = assets.get("overview_uml_path")
+        if isinstance(overview_uml_path, Path):
+            sections.append("#### Oversikt")
+            sections.append(
+                _format_png_embed(
+                    f"{scope_name} - oversikt", overview_uml_path.with_suffix(".png").name
+                )
+            )
+
+    if tables.get(""):
+        sections.append("#### Objekttyper uten pakke")
+        sections.append(tables[""])
+
+    for package in packages:
+        sections.append(f"#### Pakke: {package}")
+        if ea_files:
+            for diagram, name in ea_by_package.get(package, []):
+                sections.append(f"##### {diagram.name}")
+                if diagram.documentation:
+                    sections.append(diagram.documentation)
+                sections.append(_format_png_embed(f"{scope_name} - {diagram.name}", name))
+        else:
+            pkg_uml_path = package_uml_paths.get(package)
+            if isinstance(pkg_uml_path, Path):
+                sections.append(
+                    _format_png_embed(
+                        f"{scope_name} - {package}", pkg_uml_path.with_suffix(".png").name
+                    )
+                )
+        if tables.get(package):
+            sections.append(tables[package])
+
+    main_png = assets.get("png_path")
+    if not ea_files and isinstance(main_png, Path):
+        sections.append("#### Komplett diagram")
+        sections.append(_format_png_embed(scope_name, main_png.name))
+
+    return "\n\n".join(section for section in sections if section).strip()
+
+
 def _select_front_page_uml(assets: Mapping[str, Any]) -> str:
     """Choose which PlantUML source to embed on the main spec front page.
 
@@ -1025,48 +1108,16 @@ def _select_front_page_uml(assets: Mapping[str, Any]) -> str:
 
 
 def _build_diagrams_markdown(assets: Mapping[str, Any], scope_name: str) -> str:
-    """Build a markdown blob with diagram embeds.
+    """The combined diagram of a single-package model (or its PlantUML source).
 
-    For multi-package models the overview goes first followed by one section
-    per package (each pointing at its own PNG), and the combined diagram is
-    appended at the end as a fallback.  For single-package models we just
-    embed the combined diagram (matching the original behaviour).
+    Models with several packages are laid out by ``_build_package_catalogue_markdown``.
     """
-    package_uml_paths = assets.get("package_uml_paths") or {}
-    overview_uml_path = assets.get("overview_uml_path")
     main_png = assets.get("png_path")
-
-    sections: list[str] = []
-
-    if package_uml_paths and overview_uml_path is not None:
-        if isinstance(overview_uml_path, Path):
-            overview_png = overview_uml_path.with_suffix(".png").name
-            sections.append("#### Oversikt")
-            sections.append("")
-            sections.append(_format_png_embed(f"{scope_name} - oversikt", overview_png))
-            sections.append("")
-
-        for pkg_name, pkg_uml_path in sorted(package_uml_paths.items()):
-            if not isinstance(pkg_uml_path, Path):
-                continue
-            pkg_png = pkg_uml_path.with_suffix(".png").name
-            sections.append(f"#### Pakke: {pkg_name}")
-            sections.append("")
-            sections.append(_format_png_embed(f"{scope_name} - {pkg_name}", pkg_png))
-            sections.append("")
-
     if isinstance(main_png, Path):
-        if package_uml_paths:
-            sections.append("#### Komplett diagram")
-            sections.append("")
-        sections.append(_format_png_embed(scope_name, main_png.name))
-    else:
-        # No PNG path available — fall back to embedding the puml source.
-        uml_content = str(assets.get("uml_content") or "").strip()
-        if uml_content:
-            sections.append(f"```plantuml\n{uml_content}\n```")
-
-    return "\n".join(sections).strip()
+        return _format_png_embed(scope_name, main_png.name)
+    # No PNG path available — fall back to embedding the puml source.
+    uml_content = str(assets.get("uml_content") or "").strip()
+    return f"```plantuml\n{uml_content}\n```" if uml_content else ""
 
 
 def generate_product_specification(
