@@ -190,6 +190,17 @@ Outputs:
 - `shapechange-log`: Path to the XML log ShapeChange writes.
 - `xsd-directory` / `json-schema-directory`: Directories that receive the generated schemas.
 
+### Read data model (`arkitektum/ps.editor.actions/read-datamodel@main`)
+
+Reads one scope's data model from its source and writes only
+`<output-directory>/<product-slug>/<scope>/<scope>_feature_catalogue.json` (with the
+description overrides applied) — no Geonorge metadata, Markdown, diagrams or other
+deliverables. The template's `read-datamodel.yml` workflow runs it and commits the file,
+so the web editor can edit or take over a data model before the documentation is
+generated. Inputs: `scopes`, `scope` (slug), `product-slug`, `output-directory`,
+`feature-type-filter` and the XMI/OGC/GeoPackage credentials. Output:
+`feature-catalogue-json`.
+
 ## Exporting PlantUML to PNG
 
 PNG diagrams are recommended for readability, but the assemble action now falls back to embedding the PlantUML source when no PNG is supplied. Use the workflow snippet above—or any other conversion job—to generate PNGs when you want rendered graphics.

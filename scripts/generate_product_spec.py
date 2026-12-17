@@ -412,6 +412,90 @@ def _remove_stale_scope_dirs(spec_dir: Path, current_slugs: set[str]) -> list[Pa
     return removed
 
 
+def load_scope_feature_types(
+    scope: Mapping[str, Any],
+    index: int,
+    *,
+    spec_dir: Path,
+    feature_type_filter: Sequence[str] | None = None,
+    xmi_username: str | None = None,
+    xmi_password: str | None = None,
+    ogc_username: str | None = None,
+    ogc_password: str | None = None,
+    geopackage_username: str | None = None,
+    geopackage_password: str | None = None,
+    product_slug: str | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Read one scope's data model from its source and return (feature types, source).
+
+    The feature types are filtered and have the user's description overrides
+    (``<scope>_feature_catalogue.overrides.json`` under ``spec_dir/<scope>``) applied,
+    exactly as they are written to ``<scope>_feature_catalogue.json``. Used both by the
+    full generation and by ``read_datamodel.py``, which only reads the data model.
+    """
+    name = scope.get("name")
+    scope_name = name.strip() if isinstance(name, str) and name.strip() else f"Scope {index}"
+    # "source" is a path or URL to the data model; "url" is its older name.
+    source = _scope_source(scope)
+    generator = _normalize_scope_generator(scope.get("generator"))
+    if not generator:
+        raise ValueError(
+            f"Scope '{scope_name}' has unsupported generator '{scope.get('generator')}'."
+        )
+    if not source and generator != "postgis":
+        raise ValueError(f"Scope '{scope_name}' is missing a source (path or URL).")
+
+    if generator == "xmi":
+        # "package"/"package_name": use only one package when the XMI file holds
+        # several (set by ps.editor.web when a package is picked in the search).
+        feature_types = load_feature_types_from_xmi(
+            source,
+            username=xmi_username or "sosi",
+            password=xmi_password or "sosi",
+            package=_scope_str(scope, "package"),
+            package_name=_scope_str(scope, "package_name"),
+        )
+    elif generator == "postgis":
+        # A DDL script (.sql), read rather than executed. Without a source it is
+        # taken from the repository, inputs/<slug>/postgis.schema.sql. "schema"
+        # picks one database schema when the script defines several.
+        schema_path: str | Path = source
+        if not source:
+            schema_path, source = _resolve_postgis_schema_source(product_slug, scope_name)
+        schema_name = scope.get("schema")
+        feature_types = load_feature_types_from_postgis(
+            schema_path,
+            schema=schema_name.strip() if isinstance(schema_name, str) and schema_name.strip() else None,
+        )
+    elif generator == "geopackage":
+        feature_types = load_feature_types_from_geopackage(
+            source, username=geopackage_username, password=geopackage_password
+        )
+    elif generator == "custom":
+        # En redigert datamodell lastet opp fra web-editoren. Fila ER modellen —
+        # ingen ekstern henting, ingen overlay (JSON-en er autoritativ).
+        feature_types = _load_feature_types_from_file(source, scope_name)
+    else:
+        feature_types = load_feature_types(
+            source, username=ogc_username, password=ogc_password
+        )
+
+    feature_types = _filter_feature_types(feature_types, feature_type_filter)
+    # Brukerredigeringer (f.eks. manglende beskrivelser) ligger i en egen,
+    # committet overlay-fil og flettes oppå den friskt hentede katalogen — før
+    # ALLE leveranser (json/gpkg/md/uml) bygges — så de overlever regenerering.
+    # "custom" redigeres i sin helhet i web-editoren, så beskrivelses-overlayen
+    # gjelder ikke der (JSON-fila er allerede autoritativ).
+    if generator != "custom":
+        scope_slug = _scope_slug(scope, index)
+        overrides = load_overrides(
+            spec_dir / scope_slug / f"{scope_slug}{_SCOPE_OVERRIDES_SUFFIX}"
+        )
+        if overrides:
+            feature_types = apply_overrides(feature_types, overrides)
+    return feature_types, source
+
+
 def _build_scope_catalogues(
     *,
     context: Mapping[str, Any],
@@ -446,76 +530,33 @@ def _build_scope_catalogues(
         name = scope.get("name")
         scope_name = name.strip() if isinstance(name, str) and name.strip() else f"Scope {index}"
         description = scope.get("description")
-        # "source" is a path or URL to the data model; "url" is its older name.
-        source = _scope_source(scope)
         generator = _normalize_scope_generator(scope.get("generator"))
-        if not generator:
-            raise ValueError(
-                f"Scope '{scope_name}' has unsupported generator '{scope.get('generator')}'."
-            )
-        if not source and generator != "postgis":
-            raise ValueError(f"Scope '{scope_name}' is missing a source (path or URL).")
+        feature_types, source = load_scope_feature_types(
+            scope,
+            index,
+            spec_dir=spec_dir,
+            feature_type_filter=feature_type_filter,
+            xmi_username=xmi_username,
+            xmi_password=xmi_password,
+            ogc_username=ogc_username,
+            ogc_password=ogc_password,
+            geopackage_username=geopackage_username,
+            geopackage_password=geopackage_password,
+            product_slug=product_slug,
+        )
+        scope_slug = _scope_slug(scope, index)
+        scope_dir = spec_dir / scope_slug
 
         # EA's own diagrams (XMI only); empty → the generated PlantUML diagrams are used.
         ea_diagrams: list[EaDiagram] = []
-
-        if generator == "xmi":
-            # "package"/"package_name": use only one package when the XMI file holds
-            # several (set by ps.editor.web when a package is picked in the search).
-            feature_types = load_feature_types_from_xmi(
+        if generator == "xmi" and USE_EA_DIAGRAMS:
+            ea_diagrams = _load_ea_diagrams(
                 source,
                 username=xmi_username or "sosi",
                 password=xmi_password or "sosi",
                 package=_scope_str(scope, "package"),
                 package_name=_scope_str(scope, "package_name"),
             )
-            if USE_EA_DIAGRAMS:
-                ea_diagrams = _load_ea_diagrams(
-                    source,
-                    username=xmi_username or "sosi",
-                    password=xmi_password or "sosi",
-                    package=_scope_str(scope, "package"),
-                    package_name=_scope_str(scope, "package_name"),
-                )
-        elif generator == "postgis":
-            # A DDL script (.sql), read rather than executed. Without a source it is
-            # taken from the repository, inputs/<slug>/postgis.schema.sql. "schema"
-            # picks one database schema when the script defines several.
-            schema_path: str | Path = source
-            if not source:
-                schema_path, source = _resolve_postgis_schema_source(product_slug, scope_name)
-            schema_name = scope.get("schema")
-            feature_types = load_feature_types_from_postgis(
-                schema_path,
-                schema=schema_name.strip() if isinstance(schema_name, str) and schema_name.strip() else None,
-            )
-        elif generator == "geopackage":
-            feature_types = load_feature_types_from_geopackage(
-                source, username=geopackage_username, password=geopackage_password
-            )
-        elif generator == "custom":
-            # En redigert datamodell lastet opp fra web-editoren. Fila ER modellen —
-            # ingen ekstern henting, ingen overlay (JSON-en er autoritativ).
-            feature_types = _load_feature_types_from_file(source, scope_name)
-        else:
-            feature_types = load_feature_types(
-                source, username=ogc_username, password=ogc_password
-            )
-
-        feature_types = _filter_feature_types(feature_types, feature_type_filter)
-        scope_slug = _scope_slug(scope, index)
-        scope_dir = spec_dir / scope_slug
-        # Brukerredigeringer (f.eks. manglende beskrivelser) ligger i en egen,
-        # committet overlay-fil og flettes oppå den friskt hentede katalogen — før
-        # ALLE leveranser (json/gpkg/md/uml) bygges — så de overlever regenerering.
-        # "custom" redigeres i sin helhet i web-editoren, så beskrivelses-overlayen
-        # gjelder ikke der (JSON-fila er allerede autoritativ).
-        if generator != "custom":
-            overrides = load_overrides(
-                scope_dir / f"{scope_slug}_feature_catalogue.overrides.json"
-            )
-            if overrides:
-                feature_types = apply_overrides(feature_types, overrides)
         scope_title = f"{product_title} - {scope_name}".strip(" -")
         # Each scope may choose its own deliverables (e.g. no GeoPackage for a
         # source that already is an OGC API); otherwise the product-wide flags apply.

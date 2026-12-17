@@ -1,0 +1,81 @@
+name: Read data model
+description: >-
+  Read one scope's data model from its source (XMI, OGC API, GeoPackage, PostGIS or an
+  edited model) and write only its feature catalogue JSON — no Geonorge metadata,
+  Markdown, diagrams or other deliverables. Used by the web editor to edit or take over
+  a data model before the documentation has been generated.
+inputs:
+  scopes:
+    description: YAML/JSON list of scopes from the config.
+    required: true
+  scope:
+    description: Slug of the scope (datakilde) to read.
+    required: true
+  product-slug:
+    description: Product slug (product_slug in the config).
+    required: true
+  output-directory:
+    description: Directory where the specification is generated.
+    required: false
+    default: produktspesifikasjon
+  feature-type-filter:
+    description: Optional comma-separated list of feature type names to include.
+    required: false
+  xmi-username:
+    required: false
+  xmi-password:
+    required: false
+  ogc-username:
+    required: false
+  ogc-password:
+    required: false
+  geopackage-username:
+    required: false
+  geopackage-password:
+    required: false
+outputs:
+  feature-catalogue-json:
+    description: Path to the written feature catalogue JSON.
+    value: ${{ steps.read.outputs.feature-catalogue-json }}
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: "3.11"
+    - name: Install dependencies
+      shell: bash
+      run: |
+        set -eo pipefail
+        python -m pip install --upgrade pip
+        pip install requests PyYAML
+    - name: Read data model
+      id: read
+      shell: bash
+      env:
+        INPUT_SCOPES: ${{ inputs.scopes }}
+        INPUT_SCOPE: ${{ inputs.scope }}
+        INPUT_PRODUCT_SLUG: ${{ inputs.product-slug }}
+        INPUT_OUTPUT_DIRECTORY: ${{ inputs.output-directory }}
+        INPUT_FEATURE_TYPE_FILTER: ${{ inputs.feature-type-filter }}
+        INPUT_XMI_USERNAME: ${{ inputs.xmi-username }}
+        INPUT_XMI_PASSWORD: ${{ inputs.xmi-password }}
+        INPUT_OGC_USERNAME: ${{ inputs.ogc-username }}
+        INPUT_OGC_PASSWORD: ${{ inputs.ogc-password }}
+        INPUT_GEOPACKAGE_USERNAME: ${{ inputs.geopackage-username }}
+        INPUT_GEOPACKAGE_PASSWORD: ${{ inputs.geopackage-password }}
+      run: |
+        set -eo pipefail
+        ARGS=(--scopes "$INPUT_SCOPES" --scope "$INPUT_SCOPE" --slug "$INPUT_PRODUCT_SLUG")
+        ARGS+=(--output-dir "${INPUT_OUTPUT_DIRECTORY:-produktspesifikasjon}")
+        [ -n "$INPUT_FEATURE_TYPE_FILTER" ] && ARGS+=(--feature-type-filter "$INPUT_FEATURE_TYPE_FILTER")
+        [ -n "$INPUT_XMI_USERNAME" ] && ARGS+=(--xmi-username "$INPUT_XMI_USERNAME")
+        [ -n "$INPUT_XMI_PASSWORD" ] && ARGS+=(--xmi-password "$INPUT_XMI_PASSWORD")
+        [ -n "$INPUT_OGC_USERNAME" ] && ARGS+=(--ogc-username "$INPUT_OGC_USERNAME")
+        [ -n "$INPUT_OGC_PASSWORD" ] && ARGS+=(--ogc-password "$INPUT_OGC_PASSWORD")
+        [ -n "$INPUT_GEOPACKAGE_USERNAME" ] && ARGS+=(--geopackage-username "$INPUT_GEOPACKAGE_USERNAME")
+        [ -n "$INPUT_GEOPACKAGE_PASSWORD" ] && ARGS+=(--geopackage-password "$INPUT_GEOPACKAGE_PASSWORD")
+        python "${{ github.action_path }}/../scripts/read_datamodel.py" "${ARGS[@]}" | tee "$RUNNER_TEMP/read_datamodel.txt"
+        path=$(sed -n 's/^\[paths\] feature_catalogue_json=//p' "$RUNNER_TEMP/read_datamodel.txt")
+        echo "feature-catalogue-json=$path" >> "$GITHUB_OUTPUT"
